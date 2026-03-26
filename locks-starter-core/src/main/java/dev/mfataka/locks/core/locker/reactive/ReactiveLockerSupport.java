@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -16,196 +17,156 @@ import reactor.retry.Repeat;
 import reactor.util.context.Context;
 
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 
 import dev.mfataka.locks.api.base.BaseLocker;
 import dev.mfataka.locks.api.base.ReactiveBaseLocker;
-import dev.mfataka.locks.api.utils.LoggingUtils;
+import dev.mfataka.locks.api.exception.LockAcquisitionException;
+import dev.mfataka.locks.api.utils.LockLog;
 
 /**
  * @author HAMMA FATAKA
  */
-@Slf4j
 @RequiredArgsConstructor
 public abstract class ReactiveLockerSupport implements ReactiveBaseLocker {
+    private static final LockLog log = LockLog.of(ReactiveLockerSupport.class);
+
     protected final String lockName;
-    private final LoggingUtils loggingUtils;
 
     @Override
-    public <T> Mono<T> tryLock(@NotNull Function<Boolean, T> function) {
-        return runFunctionWithMono(null, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Mono<T> tryLock(@NotNull Supplier<Mono<T>> criticalSection, @NotNull Supplier<Mono<T>> fallback) {
+        return executeMono(null, criticalSection, fallback);
     }
 
     @Override
-    public <T> Mono<T> obtainLock(@NotNull Duration duration, @NotNull Function<Boolean, T> function) {
-        return runFunctionWithMono(duration, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Mono<T> tryLock(@NotNull Supplier<Mono<T>> criticalSection) {
+        return executeMono(null, criticalSection, monoFallback());
     }
 
     @Override
-    public <T> Flux<T> tryLockMany(@NotNull Function<Boolean, T> function) {
-        return runFunctionWithFlux(null, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Mono<T> obtainLock(@NotNull Duration timeout, @NotNull Supplier<Mono<T>> criticalSection, @NotNull Supplier<Mono<T>> fallback) {
+        return executeMono(timeout, criticalSection, fallback);
     }
 
     @Override
-    public <T> Flux<T> obtainLockMany(@NotNull Duration duration, @NotNull Function<Boolean, T> function) {
-        return runFunctionWithFlux(duration, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Mono<T> obtainLock(@NotNull Duration timeout,
+                                  @NotNull Supplier<Mono<T>> criticalSection) {
+        return executeMono(timeout, criticalSection, monoFallback());
     }
 
     @Override
-    public <T> Mono<T> tryLockMono(@NotNull Function<Boolean, Mono<T>> function) {
-        return this.runFunctionWithMonoMapped(null, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Flux<T> tryLockMany(@NotNull Supplier<Flux<T>> criticalSection,
+                                   @NotNull Supplier<Flux<T>> fallback) {
+        return executeFlux(null, criticalSection, fallback);
     }
 
     @Override
-    public <T> Flux<T> tryLockManyFlux(@NotNull Function<Boolean, Flux<T>> function) {
-        return this.runFunctionWithFluxMapped(null, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Flux<T> tryLockMany(@NotNull Supplier<Flux<T>> criticalSection) {
+        return executeFlux(null, criticalSection, fluxFallback());
     }
 
     @Override
-    public <T> Mono<T> obtainLockMono(@NotNull Duration duration, @NotNull Function<Boolean, Mono<T>> function) {
-        return this.runFunctionWithMonoMapped(duration, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Flux<T> obtainLockMany(@NotNull Duration timeout, @NotNull Supplier<Flux<T>> criticalSection, @NotNull Supplier<Flux<T>> fallback) {
+        return executeFlux(timeout, criticalSection, fallback);
     }
 
     @Override
-    public <T> Flux<T> obtainLockManyFlux(@NotNull Duration duration, @NotNull Function<Boolean, Flux<T>> function) {
-        return this.runFunctionWithFluxMapped(duration, function)
-                .contextWrite(this::onContextWrite);
+    public <T> Flux<T> obtainLockMany(@NotNull Duration timeout, @NotNull Supplier<Flux<T>> criticalSection) {
+        return executeFlux(timeout, criticalSection, fluxFallback());
     }
 
 
-    private Context onContextWrite(Context context) {
-        return context.put("REACTIVE_LOCK_CONTEXT_ID", "REACTIVE_LOCK_CONTEXT:" + UUID.randomUUID());
-    }
-
-
-    protected abstract BaseLocker getBaseLock();
-
-    protected <T> Flux<T> runFunctionWithFlux(@Nullable Duration duration, Function<Boolean, T> function) {
-        if (Objects.isNull(duration) || duration.isNegative()) {
-            return Flux.usingWhen(
-                    Mono.fromSupplier(this::getBaseLock),
-                    baseLock -> onResourceFunction(null, baseLock)
-                            .map(function),
-                    onAsyncComplete(),
-                    onAsyncError(),
-                    onAsyncCancel()
-            );
-        }
-        return Flux.usingWhen(
+    private <T> Mono<T> executeMono(@Nullable Duration timeout,
+                                    Supplier<Mono<T>> criticalSection,
+                                    Supplier<Mono<T>> fallback) {
+        return Mono.usingWhen(
                 onSupplier(),
-                baseLock -> onResourceFunction(duration, baseLock)
-                        .map(function),
+                baseLock -> acquireLock(timeout, baseLock)
+                        .flatMap(locked -> locked
+                                ? Mono.defer(criticalSection)
+                                : Mono.defer(fallback)),
                 onAsyncComplete(),
                 onAsyncError(),
                 onAsyncCancel()
-        );
+        ).contextWrite(this::onContextWrite);
     }
 
-
-    protected <T> Flux<T> runFunctionWithFluxMapped(@Nullable Duration duration, Function<Boolean, Flux<T>> function) {
-        if (Objects.isNull(duration) || duration.isNegative()) {
-            return Flux.usingWhen(
-                    onSupplier(),
-                    baseLock -> onResourceFunction(null, baseLock)
-                            .flatMapMany(function),
-                    onAsyncComplete(),
-                    onAsyncError(),
-                    onAsyncCancel()
-            );
-        }
+    private <T> Flux<T> executeFlux(@Nullable Duration timeout,
+                                    Supplier<Flux<T>> criticalSection,
+                                    Supplier<Flux<T>> fallback) {
         return Flux.usingWhen(
                 onSupplier(),
-                baseLock -> onResourceFunction(duration, baseLock)
-                        .flatMapMany(function),
+                baseLock -> acquireLock(timeout, baseLock)
+                        .flatMapMany(locked -> locked
+                                ? Flux.defer(criticalSection)
+                                : Flux.defer(fallback)),
                 onAsyncComplete(),
                 onAsyncError(),
                 onAsyncCancel()
-        );
+        ).contextWrite(this::onContextWrite);
     }
+
 
     @NotNull
-    private <T> Mono<Boolean> onResourceFunction(final Duration duration, final BaseLocker baseLock) {
-        if (Objects.nonNull(duration) && !duration.isNegative()) {
+    private Mono<Boolean> acquireLock(@Nullable final Duration timeout, final BaseLocker baseLock) {
+        if (Objects.nonNull(timeout) && !timeout.isNegative()) {
             return obtain(baseLock)
                     .filter(result -> result)
-                    .repeatWhenEmpty(Repeat.<T>onlyIf(repeatContext -> true)
-                            .timeout(duration)
+                    .repeatWhenEmpty(Repeat.onlyIf(ctx -> true)
+                            .timeout(timeout)
                             .fixedBackoff(Duration.ofMillis(100))
-                            .doOnRepeat(objectRepeatContext -> loggingUtils.debugIfEnabled(LoggingUtils.repeatDebugMessageLog, objectRepeatContext))
-                    )
+                            .doOnRepeat(ctx -> log.debugIfEnabled(
+                                    LockLog.repeatDebugMessageLog, ctx)))
                     .defaultIfEmpty(false)
-                    .doOnNext(result -> loggingUtils.debugIfEnabled(LoggingUtils.durationDebugMessageLog, lockName, duration));
+                    .doOnNext(result -> log.debugIfEnabled(
+                            LockLog.durationDebugMessageLog, lockName, timeout));
         }
         return obtain(baseLock)
                 .filter(result -> result)
                 .defaultIfEmpty(false)
                 .doOnNext(lockResult -> {
-                    loggingUtils.debugIfEnabled(LoggingUtils.graceFullLockMessage, lockName);
-                    log.info(LoggingUtils.lockMessageLog, lockResult);
+                    log.debugIfEnabled(LockLog.graceFullLockMessage, lockName);
+                    log.info(LockLog.lockMessageLog, lockResult);
                 });
     }
 
-    protected <T> Mono<T> runFunctionWithMono(@Nullable Duration duration, Function<Boolean, T> function) {
-        if (Objects.isNull(duration) || duration.isNegative()) {
-            return Mono.usingWhen(
-                    onSupplier(),
-                    baseLock -> onResourceFunction(null, baseLock)
-                            .map(function),
-                    onAsyncComplete(),
-                    onAsyncError(),
-                    onAsyncCancel()
-            );
-        }
-        return Mono.usingWhen(
-                onSupplier(),
-                baseLock -> onResourceFunction(duration, baseLock)
-                        .map(function),
-                onAsyncComplete(),
-                onAsyncError(),
-                onAsyncCancel()
-        );
+
+    private <T> Supplier<Mono<T>> monoFallback() {
+        return () -> Mono.error(new LockAcquisitionException(
+                "Failed to acquire lock [" + lockName + "]"));
+    }
+
+    private <T> Supplier<Flux<T>> fluxFallback() {
+        return () -> Flux.error(new LockAcquisitionException(
+                "Failed to acquire lock [" + lockName + "]"));
     }
 
 
-    protected <T> Mono<T> runFunctionWithMonoMapped(@Nullable Duration duration, Function<Boolean, Mono<T>> function) {
-        if (Objects.isNull(duration) || duration.isNegative()) {
-            return Mono.usingWhen(
-                    onSupplier(),
-                    baseLock -> onResourceFunction(null, baseLock)
-                            .flatMap(function),
-                    onAsyncComplete(),
-                    onAsyncError(),
-                    onAsyncCancel()
-            );
-        }
-        return Mono.usingWhen(
-                onSupplier(),
-                baseLock -> onResourceFunction(duration, baseLock)
-                        .flatMap(function),
-                onAsyncComplete(),
-                onAsyncError(),
-                onAsyncCancel()
-        );
+    private Context onContextWrite(Context context) {
+        return context.put("REACTIVE_LOCK_CONTEXT_ID",
+                "REACTIVE_LOCK_CONTEXT:" + UUID.randomUUID());
     }
+
+    protected abstract BaseLocker getBaseLock();
 
     @NotNull
     private Mono<BaseLocker> onSupplier() {
         return Mono.just(this.getBaseLock());
     }
 
+    private Mono<Boolean> obtain(final BaseLocker baseLock) {
+        return Mono.fromSupplier(baseLock::tryLock);
+    }
+
+    private Mono<Boolean> release(final BaseLocker baseLock) {
+        return Mono.fromSupplier(baseLock::releaseLock);
+    }
+
     @NotNull
     private Function<BaseLocker, Publisher<?>> onAsyncComplete() {
         return baseLock -> release(baseLock)
                 .doOnNext(releaseResult -> {
-                    loggingUtils.debugIfEnabled(LoggingUtils.releaseDebugMessageLog, lockName, releaseResult);
-                    log.trace(LoggingUtils.releaseInfoMessageLog, releaseResult);
+                    log.debugIfEnabled(LockLog.releaseDebugMessageLog, lockName, releaseResult);
+                    log.trace(LockLog.releaseInfoMessageLog, releaseResult);
                 });
     }
 
@@ -213,8 +174,8 @@ public abstract class ReactiveLockerSupport implements ReactiveBaseLocker {
     private BiFunction<BaseLocker, Throwable, Publisher<?>> onAsyncError() {
         return (baseLock, err) -> release(baseLock)
                 .doOnNext(releaseResult -> {
-                    loggingUtils.debugIfEnabled(LoggingUtils.errorDebugMessageLog, lockName, err.getMessage(), err);
-                    log.info(LoggingUtils.errorInfoMessageLog, releaseResult);
+                    log.debugIfEnabled(LockLog.errorDebugMessageLog, lockName, err.getMessage(), err);
+                    log.info(LockLog.errorInfoMessageLog, releaseResult);
                 });
     }
 
@@ -222,18 +183,8 @@ public abstract class ReactiveLockerSupport implements ReactiveBaseLocker {
     private Function<BaseLocker, Publisher<?>> onAsyncCancel() {
         return baseLock -> release(baseLock)
                 .doOnNext(releaseResult -> {
-                    loggingUtils.debugIfEnabled(LoggingUtils.asyncDebugLog, lockName);
-                    log.info(LoggingUtils.asyncCancelReleaseLog, releaseResult);
+                    log.debugIfEnabled(LockLog.asyncDebugLog, lockName);
+                    log.info(LockLog.asyncCancelReleaseLog, releaseResult);
                 });
     }
-
-    private Mono<Boolean> obtain(final BaseLocker baseLock) {
-        return Mono.fromSupplier(baseLock::tryLock);
-
-    }
-
-    private Mono<Boolean> release(final BaseLocker baseLock) {
-        return Mono.fromSupplier(baseLock::releaseLock);
-    }
-
 }

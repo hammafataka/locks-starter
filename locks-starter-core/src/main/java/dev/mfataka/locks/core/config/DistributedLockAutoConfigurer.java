@@ -5,7 +5,8 @@ import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
@@ -13,19 +14,20 @@ import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 import dev.mfataka.locks.api.condition.LocksEnabledCondition;
 import dev.mfataka.locks.api.factory.DistributedLock;
 import dev.mfataka.locks.api.factory.ReactiveDistributedLock;
 import dev.mfataka.locks.api.service.JdbcService;
+import dev.mfataka.locks.api.utils.LockLog;
 import dev.mfataka.locks.core.aspect.UnifiedLockAspect;
-import dev.mfataka.locks.core.factory.StandardReliableLocks;
-import dev.mfataka.locks.core.factory.StandardReliableLocksImp;
+import dev.mfataka.locks.core.factory.DistributedLockRegistry;
+import dev.mfataka.locks.core.factory.DistributedLockRegistryImp;
 import dev.mfataka.locks.core.resolver.LockMetadataResolver;
+import dev.mfataka.locks.core.service.DeleteRecordJdbcService;
+import dev.mfataka.locks.core.service.KeepRecordJdbcService;
 import dev.mfataka.locks.core.service.LockCleanerService;
-import dev.mfataka.locks.core.service.SimpleJdbcService;
 import dev.mfataka.locks.core.spel.SpelExpressionEvaluator;
 import dev.mfataka.locks.core.strategy.BlockingLockExecutor;
 import dev.mfataka.locks.core.strategy.LockExecutionStrategy;
@@ -37,24 +39,31 @@ import dev.mfataka.locks.core.strategy.ReactiveLockExecutor;
 @Slf4j
 @Configuration
 @Conditional(LocksEnabledCondition.class)
-@RequiredArgsConstructor(onConstructor_ = @Autowired)
-@AutoConfigureAfter({ValidationAutoConfiguration.class})
+@AutoConfigureAfter(name = {
+        "org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration",
+        "org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration"
+})
+@EnableConfigurationProperties(LocksCorePropertyConfig.class)
 public class DistributedLockAutoConfigurer {
 
-
-    @Bean
-    public DistributedLock distributedLock(final StandardReliableLocks reliableLocks) {
-        return reliableLocks.distributedLock();
+    @Autowired
+    public DistributedLockAutoConfigurer(final LocksCorePropertyConfig config) {
+        LockLog.init(config.isDebugEnabled());
     }
 
     @Bean
-    public ReactiveDistributedLock reactiveDistributedLock(final StandardReliableLocks reliableLocks) {
-        return reliableLocks.reactiveDistributedLock();
+    public DistributedLock distributedLock(final DistributedLockRegistry lockRegistry) {
+        return lockRegistry.distributedLock();
     }
 
     @Bean
-    public StandardReliableLocks standardReliableFactories(final JdbcService jdbcService, final LocksCorePropertyConfig lockPropertyConfig) {
-        return new StandardReliableLocksImp(jdbcService, lockPropertyConfig);
+    public ReactiveDistributedLock reactiveDistributedLock(final DistributedLockRegistry lockRegistry) {
+        return lockRegistry.reactiveDistributedLock();
+    }
+
+    @Bean
+    public DistributedLockRegistry standardReliableFactories(final JdbcService jdbcService) {
+        return new DistributedLockRegistryImp(jdbcService);
     }
 
     @Bean
@@ -69,19 +78,19 @@ public class DistributedLockAutoConfigurer {
 
     @Bean
     @ConditionalOnMissingBean
-    public LockCleanerService lockCleanerService(final LocksCorePropertyConfig lockPropertyConfig, final StandardReliableLocks reliableLocks, final TaskScheduler locksTaskScheduler) {
+    public LockCleanerService lockCleanerService(final LocksCorePropertyConfig lockPropertyConfig, final DistributedLockRegistry reliableLocks, final TaskScheduler locksTaskScheduler) {
         return new LockCleanerService(lockPropertyConfig, reliableLocks, locksTaskScheduler);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public BlockingLockExecutor blockingLockExecutor(final StandardReliableLocks reliableFactories) {
+    public BlockingLockExecutor blockingLockExecutor(final DistributedLockRegistry reliableFactories) {
         return new BlockingLockExecutor(reliableFactories);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public ReactiveLockExecutor reactiveLockExecutor(final StandardReliableLocks reliableFactories) {
+    public ReactiveLockExecutor reactiveLockExecutor(final DistributedLockRegistry reliableFactories) {
         return new ReactiveLockExecutor(reliableFactories);
     }
 
@@ -113,16 +122,15 @@ public class DistributedLockAutoConfigurer {
 
     @Bean
     @ConditionalOnMissingBean
-    public JdbcService jdbcService(final NamedParameterJdbcTemplate jdbcTemplate, final DataSource dataSource) {
-        return new SimpleJdbcService(jdbcTemplate, dataSource);
+    @ConditionalOnProperty(value = "locks.starter.release-mechanism", havingValue = "DELETE")
+    public JdbcService deleteJdbcService(final NamedParameterJdbcTemplate jdbcTemplate, final DataSource dataSource) {
+        return new DeleteRecordJdbcService(dataSource, jdbcTemplate);
     }
-
 
     @Bean
     @ConditionalOnMissingBean
-    public LocksCorePropertyConfig locksCorePropertyConfig() {
-        log.info("Using default lock core property config");
-        return LocksCorePropertyConfig.defaults();
+    @ConditionalOnProperty(value = "locks.starter.release-mechanism", havingValue = "KEEP")
+    public JdbcService keepJdbcService(final NamedParameterJdbcTemplate jdbcTemplate, final DataSource dataSource) {
+        return new KeepRecordJdbcService(dataSource, jdbcTemplate);
     }
-
 }

@@ -50,11 +50,7 @@ public class DistributedLockTest extends AbstractLockTest {
     @Test
     public void simpleLockHandler() {
         final var locker = distributedLock.get("test");
-        locker.handler()
-                .accept(locked -> {
-                    Assertions.assertTrue(locked);
-                    Assertions.assertFalse(locker.isReleased());
-                });
+        locker.accept(() -> Assertions.assertFalse(locker.isReleased()));
         Assertions.assertTrue(locker.isReleased());
     }
 }

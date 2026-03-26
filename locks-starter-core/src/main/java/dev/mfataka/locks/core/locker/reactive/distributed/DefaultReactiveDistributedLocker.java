@@ -6,7 +6,6 @@ import dev.mfataka.locks.api.DistributedLocker;
 import dev.mfataka.locks.api.ReactiveDistributedLocker;
 import dev.mfataka.locks.api.base.BaseLocker;
 import dev.mfataka.locks.api.enums.LockType;
-import dev.mfataka.locks.api.utils.LoggingUtils;
 import dev.mfataka.locks.core.locker.reactive.ReactiveLockerSupport;
 
 /**
@@ -16,15 +15,12 @@ import dev.mfataka.locks.core.locker.reactive.ReactiveLockerSupport;
 public class DefaultReactiveDistributedLocker extends ReactiveLockerSupport implements ReactiveDistributedLocker {
     private final DistributedLocker distributedLocker;
 
-    public static DefaultReactiveDistributedLocker of(final DistributedLocker locker, final boolean debugEnabled) {
-        return new DefaultReactiveDistributedLocker(
-                locker,
-                LoggingUtils.of(log, debugEnabled)
-        );
+    public static DefaultReactiveDistributedLocker of(final DistributedLocker locker) {
+        return new DefaultReactiveDistributedLocker(locker);
     }
 
-    private DefaultReactiveDistributedLocker(final DistributedLocker locker, final LoggingUtils loggingUtils) {
-        super(locker.getLockName(), loggingUtils);
+    private DefaultReactiveDistributedLocker(final DistributedLocker locker) {
+        super(locker.getLockName());
         this.distributedLocker = locker;
     }
 
@@ -45,7 +41,7 @@ public class DefaultReactiveDistributedLocker extends ReactiveLockerSupport impl
     }
 
     @Override
-    public long getLockElapsedTime() {
-        return distributedLocker.getLockElapsedTime();
+    public long getLastLockedAt() {
+        return distributedLocker.getLastLockedAt();
     }
 }

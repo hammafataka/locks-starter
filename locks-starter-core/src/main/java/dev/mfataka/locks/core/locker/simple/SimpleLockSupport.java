@@ -1,8 +1,8 @@
 package dev.mfataka.locks.core.locker.simple;
 
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
+
+import javax.annotation.concurrent.ThreadSafe;
 
 import org.slf4j.Logger;
 
@@ -15,27 +15,28 @@ import dev.mfataka.locks.api.enums.LockMode;
 /**
  * @author HAMMA FATAKA
  */
+@ThreadSafe
 @RequiredArgsConstructor(access = AccessLevel.PROTECTED)
 public abstract class SimpleLockSupport implements BaseLocker {
-    private final AtomicBoolean locker = new AtomicBoolean(false);
-    private final AtomicLong owner = new AtomicLong();
+    private boolean locked;
+    private long ownerThreadId;
     private final Logger log;
 
     protected final String lockName;
-    protected final AtomicLong lastLockedAt = new AtomicLong();
+    protected long lastLockedAt;
 
     @Override
     public synchronized boolean tryLock() {
-        final var locked = locker.compareAndSet(false, true);
-        final var threadName = Thread.currentThread().getName();
         if (locked) {
-            lastLockedAt.set(System.currentTimeMillis() / 1000L);
-            log.debug("lock with name [{}] is locked at [{}] by current thread [{}]", lockName, lastLockedAt.get(), threadName);
-            owner.set(Thread.currentThread().getId());
-            return true;
+            log.debug("lock [{}] is held by thread [{}], current thread [{}] cannot acquire", lockName, ownerThreadId, Thread.currentThread().getName());
+            return false;
         }
-        log.debug("lock with name [{}] is not locked by current thread [{}], last locked at [{}]", lockName, threadName, lastLockedAt.get());
-        return false;
+        locked = true;
+        lastLockedAt = System.currentTimeMillis() / 1000L;
+        ownerThreadId = Thread.currentThread().getId();
+        log.debug("lock [{}] acquired at [{}] by thread [{}]",
+                lockName, lastLockedAt, Thread.currentThread().getName());
+        return true;
     }
 
     @Override
@@ -43,59 +44,60 @@ public abstract class SimpleLockSupport implements BaseLocker {
         if (Thread.interrupted()) {
             throw new InterruptedException();
         }
-        return tryLock() || lockWithTime(timeout);
+        if (tryLock()) {
+            return true;
+        }
+        return lockWithTime(timeout);
     }
 
-    private synchronized boolean lockWithTime(Duration timeout) throws InterruptedException {
+    private synchronized boolean lockWithTime(final Duration timeout) throws InterruptedException {
         if (timeout.isNegative()) {
             return false;
         }
-        final var timeoutMillis = timeout.toMillis();
-        final var startedMillis = System.currentTimeMillis();
-        var elapsedTime = System.currentTimeMillis();
+        final long deadlineMillis = System.currentTimeMillis() + timeout.toMillis();
         while (true) {
-            final var currentTimeMillis = System.currentTimeMillis();
-            elapsedTime = currentTimeMillis - startedMillis;
-            final var locked = tryLock();
-            if (locked) {
-                notifyAll();
+            if (tryLock()) {
                 return true;
             }
-            if (elapsedTime >= timeoutMillis) {
-                notifyAll();
+            final long remainingMillis = deadlineMillis - System.currentTimeMillis();
+            if (remainingMillis <= 0) {
                 return false;
             }
             if (Thread.interrupted()) {
                 throw new InterruptedException();
             }
-            wait(timeoutMillis);
+            wait(remainingMillis);
         }
-    }
-
-    public boolean releaseLock() {
-        if (isReleased()) {
-            return true;
-        }
-        final var releaseResult = locker.compareAndSet(true, false);
-        final var threadName = Thread.currentThread().getName();
-        if (releaseResult) {
-            log.debug("lock with name [{}] is released by current thread [{}]", lockName, threadName);
-            return true;
-        }
-        log.debug("lock with name [{}] cannot be released by current thread [{}], last locked at [{}] by [{}]", lockName, threadName, lastLockedAt.get(), owner.get());
-        return false;
     }
 
     @Override
-    public boolean isLockedByCurrentThread() {
-        return owner.get() == Thread.currentThread().getId();
+    public synchronized boolean releaseLock() {
+        if (!locked) {
+            return true;
+        }
+        locked = false;
+        log.debug("lock [{}] released by thread [{}]", lockName, Thread.currentThread().getName());
+        notifyAll();
+        return true;
     }
 
     @Override
-    public boolean isLocked() {
-        return locker.get();
+    public synchronized boolean isLockedByCurrentThread() {
+        return locked && ownerThreadId == Thread.currentThread().getId();
     }
 
+    @Override
+    public synchronized boolean isLocked() {
+        return locked;
+    }
+
+    public synchronized boolean isReleased() {
+        return !locked;
+    }
+
+    public synchronized long getLastLockedAt() {
+        return lastLockedAt;
+    }
 
     @Override
     public LockMode getLockMode() {

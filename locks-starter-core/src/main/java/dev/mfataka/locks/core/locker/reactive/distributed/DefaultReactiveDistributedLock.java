@@ -36,12 +36,12 @@ public class DefaultReactiveDistributedLock implements ReactiveDistributedLock {
     @Override
     public ReactiveDistributedLocker get(final String lockName) {
         final var lock = delegate.get(lockName);
-        return DefaultReactiveDistributedLocker.of(lock, lockContext.debugEnabled());
+        return DefaultReactiveDistributedLocker.of(lock);
     }
 
     @Override
-    public void remove(final String lockName) {
-        delegate.remove(lockName);
+    public boolean remove(final String lockName) {
+        return delegate.remove(lockName);
     }
 
     @Override

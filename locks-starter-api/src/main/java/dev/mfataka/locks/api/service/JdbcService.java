@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.List;
 
 import dev.mfataka.locks.api.Locker;
+import dev.mfataka.locks.api.enums.JdbcReleaseMechanism;
 import dev.mfataka.locks.api.enums.LockMode;
 import dev.mfataka.locks.api.exception.LockOperationException;
 
@@ -30,7 +31,7 @@ public interface JdbcService {
      * @param ownerId the identifier of the lock owner
      * @return true if the lock was acquired successfully, false if it already exists
      */
-    boolean insertLock(final String name, final String ownerId);
+    boolean tryLock(final String name, final String ownerId);
 
     /**
      * Checks if a lock with the given name exists.
@@ -50,19 +51,27 @@ public interface JdbcService {
     boolean isLockedBy(final String name, final String ownerId);
 
     /**
+     * releases a lock if it is held by the specified owner.
+     *
+     * @param name    the name of the lock
+     * @param ownerId the identifier of the lock owner
+     */
+    boolean releaseLock(final String name, final String ownerId);
+
+    /**
      * Deletes a lock if it is held by the specified owner.
      *
      * @param name    the name of the lock
      * @param ownerId the identifier of the lock owner
      */
-    void deleteLock(final String name, final String ownerId);
+    boolean deleteLock(final String name, final String ownerId);
 
     /**
      * Deletes a lock regardless of the owner.
      *
      * @param name the name of the lock
      */
-    void deleteLock(final String name);
+    boolean deleteLock(final String name);
 
     /**
      * Removes all locks that have expired, based on the provided maximum age.
@@ -89,4 +98,7 @@ public interface JdbcService {
     long elapsedTime(final String lockName);
 
     List<Locker> findAll(final LockMode lockMode);
+
+
+    JdbcReleaseMechanism releaseMechanism();
 }

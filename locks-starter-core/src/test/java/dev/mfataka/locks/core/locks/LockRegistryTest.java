@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import dev.mfataka.locks.api.context.LockContext;
 import dev.mfataka.locks.core.factory.LockRegistry;
-import dev.mfataka.locks.core.service.SimpleJdbcService;
+import dev.mfataka.locks.core.service.DeleteRecordJdbcService;
 
 /**
  * @author HAMMA FATAKA
@@ -20,35 +20,35 @@ public class LockRegistryTest {
 
     @Test
     public void getSimpleLock() {
-        final var simpleLock = LockRegistry.simpleLock();
+        final var simpleLock = LockRegistry.getSimpleLock();
         Assertions.assertNotNull(simpleLock);
     }
 
     @Test
     public void getReactiveLock() {
-        final var reactiveLock = LockRegistry.reactiveLock();
+        final var reactiveLock = LockRegistry.getReactiveLock();
         Assertions.assertNotNull(reactiveLock);
     }
 
     @Test
     public void getDefaultJvmLock() {
-        final var defaultJvmLock = LockRegistry.defaultJvmLock();
+        final var defaultJvmLock = LockRegistry.getSimpleJvmLock();
         Assertions.assertNotNull(defaultJvmLock);
     }
 
 
     @Test
     public void createDistributedLock() {
-        final var context = new LockContext(getClass().getSimpleName(), true, true);
-        final var jdbcService = new SimpleJdbcService(null, null);
+        final var context = LockContext.cleanable(getClass().getSimpleName());
+        final var jdbcService = new DeleteRecordJdbcService(null, null);
         final var distributedLock = LockRegistry.createDistributedLock(jdbcService, context);
         Assertions.assertNotNull(distributedLock);
     }
 
     @Test
     public void createReactiveDistributedLock() {
-        final var context = new LockContext(getClass().getSimpleName(), true, true);
-        final var jdbcService = new SimpleJdbcService(null, null);
+        final var context = LockContext.cleanable(getClass().getSimpleName());
+        final var jdbcService = new DeleteRecordJdbcService(null, null);
         final var reactiveDistributedLock = LockRegistry.crateReactiveDistributedLock(jdbcService, context);
         Assertions.assertNotNull(reactiveDistributedLock);
     }

@@ -4,13 +4,14 @@ import java.time.Duration;
 import java.util.List;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.User;
 
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+
+import dev.mfataka.locks.api.enums.JdbcReleaseMechanism;
 
 /**
  * @author HAMMA FATAKA
@@ -19,16 +20,22 @@ import lombok.NoArgsConstructor;
 @NoArgsConstructor
 @AllArgsConstructor
 @ConfigurationProperties(prefix = "locks.starter")
-@EnableConfigurationProperties(LocksCorePropertyConfig.class)
 public class LocksCorePropertyConfig {
-    private boolean enabled;
-    private boolean debugEnabled;
-    private Duration maxAge;
-    private Duration cleanupInterval;
-    private EndpointProperties endpoint;
+    private boolean enabled = true;
+    private boolean debugEnabled = true;
+    private Duration maxAge = Duration.ofMinutes(5);
+    private Duration cleanupInterval = Duration.ofMinutes(4);
+    private JdbcReleaseMechanism releaseMechanism = JdbcReleaseMechanism.DEFAULT;
+    private EndpointProperties endpoint = EndpointProperties.defaults();
 
     public static LocksCorePropertyConfig defaults() {
-        return new LocksCorePropertyConfig(true, true, Duration.ofMinutes(5), Duration.ofMinutes(4), EndpointProperties.defaults());
+        return new LocksCorePropertyConfig(true,
+                true,
+                Duration.ofMinutes(5),
+                Duration.ofMinutes(4),
+                JdbcReleaseMechanism.DEFAULT,
+                EndpointProperties.defaults()
+        );
     }
 
 
@@ -47,7 +54,12 @@ public class LocksCorePropertyConfig {
         }
 
         public static EndpointProperties defaults() {
-            return new EndpointProperties("/locks", true, "lock", "$2a$12$PuLr16VIffaa/IKTHD0jAOeegZJVKYuWCAiTU8evXjvs38HEx3ml.");
+            return new EndpointProperties(
+                    "/locks",
+                    true,
+                    "lock",
+                    "$2a$12$PuLr16VIffaa/IKTHD0jAOeegZJVKYuWCAiTU8evXjvs38HEx3ml."
+            );
         }
     }
 }

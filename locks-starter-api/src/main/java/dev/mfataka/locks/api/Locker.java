@@ -20,15 +20,24 @@ public interface Locker {
 
     LockType getLockType();
 
-    long getLockElapsedTime();
+    long getLastLockedAt();
 
+
+    default boolean isExpired(final Duration maxAge) {
+        return expiredPredicate(maxAge).test(this);
+    }
 
     static @NotNull Predicate<Locker> expiredPredicate(final Duration maxAge) {
-        return locker -> locker.getLockElapsedTime() < Instant.now().getEpochSecond() - maxAge.getSeconds();
+        return locker -> {
+            final var lastLockedAt = locker.getLastLockedAt();
+            if (lastLockedAt == 0L) return false;
+
+            return lastLockedAt < Instant.now().getEpochSecond() - maxAge.getSeconds();
+        };
     }
 
 
-    static Locker jdbcLocker(final String lockName, final long lockElapsedTime, final LockMode lockMode) {
+    static Locker jdbcLocker(final String lockName, final long lastLockedAt, final LockMode lockMode) {
         return new Locker() {
             @Override
             public String getLockName() {
@@ -46,8 +55,8 @@ public interface Locker {
             }
 
             @Override
-            public long getLockElapsedTime() {
-                return lockElapsedTime;
+            public long getLastLockedAt() {
+                return lastLockedAt;
             }
         };
     }

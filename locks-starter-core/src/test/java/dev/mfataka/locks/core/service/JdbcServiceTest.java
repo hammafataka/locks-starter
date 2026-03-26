@@ -10,15 +10,16 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import dev.mfataka.locks.api.enums.LockMode;
+import dev.mfataka.locks.api.service.JdbcService;
 import dev.mfataka.locks.core.AbstractLockTest;
 
 /**
  * @author HAMMA FATAKA
  */
-public class SimpleJdbcServiceTest extends AbstractLockTest {
+public class JdbcServiceTest extends AbstractLockTest {
 
     @Autowired
-    private SimpleJdbcService jdbcService;
+    private JdbcService jdbcService;
 
     private final String lockName = "test-lock";
     private final String ownerId = "test-owner";
@@ -30,42 +31,42 @@ public class SimpleJdbcServiceTest extends AbstractLockTest {
 
     @Test
     void testInsertLockAndIsLocked() {
-        boolean inserted = jdbcService.insertLock(lockName, ownerId);
+        boolean inserted = jdbcService.tryLock(lockName, ownerId);
         assertTrue(inserted, "Lock should be inserted successfully");
         assertTrue(jdbcService.isLocked(lockName), "Lock should exist");
     }
 
     @Test
     void testInsertDuplicateLockFails() {
-        jdbcService.insertLock(lockName, ownerId);
-        boolean insertedAgain = jdbcService.insertLock(lockName, ownerId);
+        jdbcService.tryLock(lockName, ownerId);
+        boolean insertedAgain = jdbcService.tryLock(lockName, ownerId);
         assertFalse(insertedAgain, "Inserting the same lock should fail");
     }
 
     @Test
     void testIsLockedBy() {
-        jdbcService.insertLock(lockName, ownerId);
+        jdbcService.tryLock(lockName, ownerId);
         assertTrue(jdbcService.isLockedBy(lockName, ownerId), "Lock should belong to the owner");
         assertFalse(jdbcService.isLockedBy(lockName, "other-owner"), "Lock should not belong to different owner");
     }
 
     @Test
     void testDeleteLockByNameAndOwner() {
-        jdbcService.insertLock(lockName, ownerId);
+        jdbcService.tryLock(lockName, ownerId);
         jdbcService.deleteLock(lockName, ownerId);
         assertFalse(jdbcService.isLocked(lockName), "Lock should be deleted");
     }
 
     @Test
     void testDeleteLockByNameOnly() {
-        jdbcService.insertLock(lockName, ownerId);
+        jdbcService.tryLock(lockName, ownerId);
         jdbcService.deleteLock(lockName);
         assertFalse(jdbcService.isLocked(lockName), "Lock should be deleted");
     }
 
     @Test
     void testCleanExpiredLocks() throws InterruptedException {
-        jdbcService.insertLock(lockName, ownerId);
+        jdbcService.tryLock(lockName, ownerId);
 
         Thread.sleep(2000); // wait a bit to simulate expiration
 
@@ -75,15 +76,15 @@ public class SimpleJdbcServiceTest extends AbstractLockTest {
 
     @Test
     void testExistingLocksCount() {
-        jdbcService.insertLock(lockName, ownerId);
+        jdbcService.tryLock(lockName, ownerId);
         int count = jdbcService.existingLocksCount();
         assertEquals(1, count, "There should be 1 existing lock");
     }
 
     @Test
     void testDeleteAllLocks() {
-        jdbcService.insertLock(lockName, ownerId);
-        jdbcService.insertLock("another-lock", "another-owner");
+        jdbcService.tryLock(lockName, ownerId);
+        jdbcService.tryLock("another-lock", "another-owner");
 
         final var deleted = jdbcService.deleteAllLocks();
         assertTrue(deleted >= 0, "Delete all should succeed (H2 returns 0 if nothing)");
@@ -92,15 +93,16 @@ public class SimpleJdbcServiceTest extends AbstractLockTest {
     }
 
     @Test
-    void testElapsedTime() {
-        jdbcService.insertLock(lockName, ownerId);
+    void testElapsedTime() throws InterruptedException {
+        jdbcService.tryLock(lockName, ownerId);
+        Thread.sleep(1000);
         final var timestamp = jdbcService.elapsedTime(lockName);
         assertTrue(timestamp > 0, "Timestamp should be set");
     }
 
     @Test
     void testFindAll() {
-        final var inserted = jdbcService.insertLock(lockName, ownerId);
+        final var inserted = jdbcService.tryLock(lockName, ownerId);
         Assertions.assertTrue(inserted, "Inserted lock should exist");
 
         final var lockers = jdbcService.findAll(LockMode.BLOCKING);

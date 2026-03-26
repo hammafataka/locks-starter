@@ -16,10 +16,10 @@ import dev.mfataka.locks.core.locker.distibuted.SimpleDistributedLock;
 /**
  * @author HAMMA FATAKA
  */
-public class StandardReliableLocksClearingTest extends AbstractLockTest {
+public class DistributedLockRegistryClearingTest extends AbstractLockTest {
 
     @Autowired
-    private StandardReliableLocks reliableLocks;
+    private DistributedLockRegistry reliableLocks;
 
     @Autowired
     private JdbcService jdbcService;
@@ -29,14 +29,23 @@ public class StandardReliableLocksClearingTest extends AbstractLockTest {
     @SneakyThrows
     void cleanAllDuration() {
         Assertions.assertEquals(6, LockRegistry.existingLocks().size());
-
-        Thread.sleep(5_000);
-        final var distributedLock = SimpleDistributedLock.create(jdbcService, new LockContext("test", true, true));
+        //create lockers and lock
+        for (int i = 0; i < 5; i++) {
+            LockRegistry.getSimpleLock().get("" + i)
+                    .accept(() -> {
+                    })
+                    .get();
+        }
+        final var distributedLock = SimpleDistributedLock.create(jdbcService, LockContext.cleanable("test"));
         LockRegistry.lockFactories.put("test", distributedLock);
+        final var distLock = distributedLock.get("dist_lock");
+        distLock.tryLock();
+        distLock.releaseLock();
         Assertions.assertEquals(7, LockRegistry.existingLocks().size());
-        final var cleaned = reliableLocks.cleanAll(Duration.ofSeconds(5));
-        Assertions.assertEquals(6, cleaned);
-        Assertions.assertEquals(1, LockRegistry.existingLocks().size());
+        Thread.sleep(5_000);
+        final var cleaned = reliableLocks.cleanAll(Duration.ofSeconds(4));
+        Assertions.assertEquals(5, cleaned);
+        Assertions.assertEquals(7, LockRegistry.existingLocks().size());
 
     }
 

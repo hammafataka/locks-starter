@@ -2,8 +2,6 @@ package dev.mfataka.locks.core.locker.simple;
 
 import java.time.Duration;
 import java.util.Collection;
-import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
 import lombok.Getter;
@@ -13,13 +11,14 @@ import dev.mfataka.locks.api.base.Lock;
 import dev.mfataka.locks.api.context.LockContext;
 import dev.mfataka.locks.api.enums.LockMode;
 import dev.mfataka.locks.api.enums.LockType;
+import dev.mfataka.locks.core.utils.LockerUtils;
 
 
 /**
  * @author HAMMA FATAKA
  */
 public class SimpleJvmLock implements Lock<SimpleJvmLocker> {
-    private final Map<String, SimpleJvmLocker> jvmLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, SimpleJvmLocker> jvmLocks = new ConcurrentHashMap<>();
 
     @Getter
     private final LockContext lockContext;
@@ -35,18 +34,12 @@ public class SimpleJvmLock implements Lock<SimpleJvmLocker> {
 
     @Override
     public SimpleJvmLocker get(final String lockName) {
-        final var defaultLock = jvmLocks.get(lockName);
-        if (Objects.nonNull(defaultLock)) {
-            return defaultLock;
-        }
-        final var createdLock = new SimpleJvmLocker(lockName);
-        jvmLocks.put(lockName, createdLock);
-        return createdLock;
+        return jvmLocks.computeIfAbsent(lockName, SimpleJvmLocker::new);
     }
 
     @Override
-    public void remove(final String lockName) {
-        jvmLocks.remove(lockName);
+    public boolean remove(final String lockName) {
+        return jvmLocks.remove(lockName) != null;
     }
 
     public boolean exists(final String key) {
@@ -55,24 +48,12 @@ public class SimpleJvmLock implements Lock<SimpleJvmLocker> {
 
     @Override
     public int clearAllLocks(final Duration maxAge) {
-        final var list = jvmLocks.values()
-                .stream()
-                .filter(Locker.expiredPredicate(maxAge))
-                .toList();
-        list.forEach(locker -> jvmLocks.remove(locker.getLockName()));
-        return list.size();
+        return LockerUtils.clearLocksAtomic(jvmLocks, simpleJvmLocker -> simpleJvmLocker.isExpired(maxAge));
     }
 
     @Override
     public int clearAllLocks() {
-        return jvmLocks.values()
-                .stream()
-                .filter(SimpleJvmLocker::isReleased)
-                .mapToInt(lock -> {
-                    jvmLocks.remove(lock.getLockName());
-                    return 1;
-                })
-                .sum();
+        return LockerUtils.clearLocksAtomic(jvmLocks, SimpleJvmLocker::isReleased);
     }
 
     @Override

@@ -1,5 +1,7 @@
 package dev.mfataka.locks.core.locker.simple;
 
+import javax.annotation.concurrent.ThreadSafe;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -11,6 +13,7 @@ import dev.mfataka.locks.api.enums.LockType;
  *
  * @author HAMMA FATAKA
  */
+@ThreadSafe
 public class SimpleLocker extends SimpleLockSupport {
     private static final Logger log = LoggerFactory.getLogger(SimpleLocker.class);
 
@@ -19,7 +22,7 @@ public class SimpleLocker extends SimpleLockSupport {
     }
 
     @Override
-    public boolean releaseLock() {
+    public synchronized boolean releaseLock() {
         if (isReleased()) {
             return true;
         }
@@ -30,12 +33,6 @@ public class SimpleLocker extends SimpleLockSupport {
         log.trace("lock is not locked by current thread [{}], cannot release", Thread.currentThread().getName());
         return false;
     }
-
-    @Override
-    public long getLockElapsedTime() {
-        return lastLockedAt.get();
-    }
-
 
     @Override
     public String getLockName() {

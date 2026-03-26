@@ -1,11 +1,3 @@
-plugins {
-    id 'java'
-    id 'java-library'
-}
-
-apply from: '../publishing.gradle'
-
-
 dependencies {
     api project(":locks-starter-api")
 }

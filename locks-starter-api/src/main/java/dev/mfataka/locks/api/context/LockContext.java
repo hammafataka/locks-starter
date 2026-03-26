@@ -1,23 +1,19 @@
 package dev.mfataka.locks.api.context;
 
-import java.time.Duration;
-
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * @author HAMMA FATAKA
  */
 @Slf4j
-public record LockContext(String factoryName,
-                          boolean isCleanable,
-                          boolean debugEnabled,
-                          long lockAge) {
+public record LockContext(String factoryName, boolean isCleanable) {
 
-    public LockContext(String factoryName, boolean isCleanable, boolean debugEnabled) {
-        this(factoryName, isCleanable, debugEnabled, System.currentTimeMillis() / 1000L);
+
+    public static LockContext nonCleanable(final String name) {
+        return new LockContext(name, false);
     }
 
-    public boolean isExpired(final Duration maxAge) {
-        return lockAge < System.currentTimeMillis() / 1000L - maxAge.getSeconds();
+    public static LockContext cleanable(final String name) {
+        return new LockContext(name, true);
     }
 }
