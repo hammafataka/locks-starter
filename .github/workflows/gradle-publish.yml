@@ -37,7 +37,7 @@ jobs:
           cache: gradle
 
       - name: Release + Publish
-        run: ./gradlew --no-daemon -Prelease.scope=${{ github.event.inputs.scope }} clean final publishToSonatype closeAndReleaseSonatypeStagingRepository
+        run: ./gradlew --no-daemon -Prelease.scope=${{ github.event.inputs.scope }} clean final publish closeAndReleaseSonatypeStagingRepository
         env:
           GITHUB_TOKEN: ${{ secrets.GHRC_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}

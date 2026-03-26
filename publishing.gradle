@@ -10,7 +10,7 @@ signing {
 
 publishing {
     publications {
-        def maven = create(project.name, MavenPublication) {
+        create(project.name, MavenPublication) {
             group = project.group
             version project.version
 
