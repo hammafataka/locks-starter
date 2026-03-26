@@ -10,13 +10,13 @@ signing {
 
 publishing {
     publications {
-        def maven = create(project.name, MavenPublication) {
+        create(project.name, MavenPublication) {
             group = project.group
             version project.version
 
-            it.artifact(project.tasks.sourcesJar)
-            it.artifact(project.tasks.javadocJar)
-            it.artifact(project.tasks.jar)
+            from components.java
+            artifact sourcesJar
+
 
             it.pom.withXml {
                 def dependenciesNode = asNode().appendNode("dependencies")
