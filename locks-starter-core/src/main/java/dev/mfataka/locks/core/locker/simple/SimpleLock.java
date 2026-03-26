@@ -2,9 +2,11 @@ package dev.mfataka.locks.core.locker.simple;
 
 import java.time.Duration;
 import java.util.Collection;
-import java.util.Map;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+
+import javax.annotation.concurrent.ThreadSafe;
 
 import lombok.Getter;
 
@@ -14,13 +16,15 @@ import dev.mfataka.locks.api.context.LockContext;
 import dev.mfataka.locks.api.enums.LockMode;
 import dev.mfataka.locks.api.enums.LockType;
 import dev.mfataka.locks.api.factory.AutoHandlerFactory;
+import dev.mfataka.locks.core.utils.LockerUtils;
 
 /**
  * @author HAMMA FATAKA
  */
+@ThreadSafe
 public class SimpleLock implements Lock<SimpleLocker> {
 
-    private final Map<String, SimpleLocker> defaultLocks = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, SimpleLocker> defaultLocks = new ConcurrentHashMap<>();
     @Getter
     private final LockContext lockContext;
 
@@ -35,22 +39,17 @@ public class SimpleLock implements Lock<SimpleLocker> {
 
     @Override
     public SimpleLocker get(final String lockName) {
-        final var defaultLock = defaultLocks.get(lockName);
-        if (Objects.nonNull(defaultLock)) {
-            return defaultLock;
-        }
-        final var createdLock = new SimpleLocker(lockName);
-        defaultLocks.put(lockName, createdLock);
-        return createdLock;
+        return defaultLocks.computeIfAbsent(lockName, SimpleLocker::new);
     }
 
     @Override
-    public void remove(final String lockName) {
-        final var simpleLocker = defaultLocks.get(lockName);
-        if (Objects.nonNull(simpleLocker)) {
-            AutoHandlerFactory.removeHandler(simpleLocker);
+    public boolean remove(final String lockName) {
+        final var removed = defaultLocks.remove(lockName);
+        if (Objects.nonNull(removed)) {
+            AutoHandlerFactory.removeHandler(removed);
+            return true;
         }
-        defaultLocks.remove(lockName);
+        return false;
     }
 
     @Override
@@ -60,24 +59,12 @@ public class SimpleLock implements Lock<SimpleLocker> {
 
     @Override
     public int clearAllLocks(final Duration maxAge) {
-        final var list = defaultLocks.values()
-                .stream()
-                .filter(Locker.expiredPredicate(maxAge))
-                .toList();
-        list.forEach(locker -> defaultLocks.remove(locker.getLockName()));
-        return list.size();
+        return LockerUtils.clearLocksAtomic(defaultLocks, simpleLocker -> simpleLocker.isExpired(maxAge));
     }
 
     @Override
     public int clearAllLocks() {
-        return defaultLocks.values()
-                .stream()
-                .filter(SimpleLocker::isReleased)
-                .mapToInt(lock -> {
-                    defaultLocks.remove(lock.getLockName());
-                    return 1;
-                })
-                .sum();
+        return LockerUtils.clearLocksAtomic(defaultLocks, SimpleLocker::isReleased);
     }
 
     @Override
@@ -87,10 +74,7 @@ public class SimpleLock implements Lock<SimpleLocker> {
 
     @Override
     public Collection<Locker> getLockers() {
-        return defaultLocks.values()
-                .stream()
-                .map(r -> (Locker) r)
-                .toList();
+        return List.copyOf(defaultLocks.values());
     }
 
     @Override

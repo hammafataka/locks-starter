@@ -5,7 +5,6 @@ import lombok.extern.slf4j.Slf4j;
 import dev.mfataka.locks.api.ReactiveLocker;
 import dev.mfataka.locks.api.base.BaseLocker;
 import dev.mfataka.locks.api.enums.LockType;
-import dev.mfataka.locks.api.utils.LoggingUtils;
 import dev.mfataka.locks.core.factory.LockRegistry;
 import dev.mfataka.locks.core.locker.simple.SimpleJvmLocker;
 
@@ -18,13 +17,13 @@ public class DefaultReactiveLocker extends ReactiveLockerSupport implements Reac
     public static final String REACTIVE_DELEGATE = "#reactive_delegate";
     private final SimpleJvmLocker delegate;
 
-    public static DefaultReactiveLocker of(final String lockName, final boolean debugEnabled) {
-        return new DefaultReactiveLocker(lockName, debugEnabled);
+    public static DefaultReactiveLocker of(final String lockName) {
+        return new DefaultReactiveLocker(lockName);
     }
 
-    private DefaultReactiveLocker(final String lockName, final boolean debugEnabled) {
-        super(lockName, LoggingUtils.of(log, debugEnabled));
-        this.delegate = LockRegistry.defaultJvmLock().get(lockName + REACTIVE_DELEGATE);
+    private DefaultReactiveLocker(final String lockName) {
+        super(lockName);
+        this.delegate = LockRegistry.getSimpleJvmLock().get(lockName + REACTIVE_DELEGATE);
     }
 
     @Override
@@ -49,7 +48,7 @@ public class DefaultReactiveLocker extends ReactiveLockerSupport implements Reac
     }
 
     @Override
-    public long getLockElapsedTime() {
-        return delegate.getLockElapsedTime();
+    public long getLastLockedAt() {
+        return delegate.getLastLockedAt();
     }
 }

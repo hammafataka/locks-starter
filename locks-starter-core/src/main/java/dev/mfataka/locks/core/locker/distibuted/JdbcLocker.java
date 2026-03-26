@@ -27,18 +27,20 @@ public class JdbcLocker implements DistributedLocker {
 
     @Override
     public boolean tryLock() {
-        return jdbcService.insertLock(lockName, ownerId);
+        return jdbcService.tryLock(lockName, ownerId);
     }
 
     @Override
     public boolean obtainLock(final Duration waitTimeout) {
         final var deadline = System.currentTimeMillis() + waitTimeout.toMillis();
+        long sleep = 10;
         while (System.currentTimeMillis() < deadline) {
             if (tryLock()) {
                 return true;
             }
             try {
-                Thread.sleep(100);
+                Thread.sleep(sleep);
+                sleep = Math.min(sleep * 2, 200);
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 break;
@@ -55,7 +57,7 @@ public class JdbcLocker implements DistributedLocker {
     }
 
     @Override
-    public long getLockElapsedTime() {
+    public long getLastLockedAt() {
         return jdbcService.elapsedTime(lockName);
     }
 
@@ -72,8 +74,7 @@ public class JdbcLocker implements DistributedLocker {
 
     @Override
     public boolean releaseLock() {
-        jdbcService.deleteLock(lockName, ownerId);
-        return true;
+        return jdbcService.releaseLock(lockName, ownerId);
     }
 
     @Override

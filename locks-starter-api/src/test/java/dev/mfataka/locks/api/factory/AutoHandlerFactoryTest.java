@@ -12,6 +12,7 @@ import dev.mfataka.locks.api.enums.LockType;
 /**
  * @author HAMMA FATAKA
  */
+
 public class AutoHandlerFactoryTest {
 
 
@@ -55,6 +56,11 @@ public class AutoHandlerFactoryTest {
             }
 
             @Override
+            public boolean isReleased() {
+                return false;
+            }
+
+            @Override
             public String getLockName() {
                 return "";
             }
@@ -70,7 +76,7 @@ public class AutoHandlerFactoryTest {
             }
 
             @Override
-            public long getLockElapsedTime() {
+            public long getLastLockedAt() {
                 return 0;
             }
         };

@@ -15,7 +15,7 @@ public class SimpleLockTest {
 
     @Test
     public void shouldLockAndRelease() {
-        final var simpleLock = LockRegistry.simpleLock();
+        final var simpleLock = LockRegistry.getSimpleLock();
         final var locker = simpleLock.get("test");
         final var locked = locker.tryLock();
         Assertions.assertTrue(locked);
@@ -28,7 +28,7 @@ public class SimpleLockTest {
     @Test
     public void shouldLockAndNotRelease() {
         final var failed = new AtomicBoolean(false);
-        final var simpleLock = LockRegistry.simpleLock();
+        final var simpleLock = LockRegistry.getSimpleLock();
         final var locker = simpleLock.get("test");
         final var locked = locker.tryLock();
         Assertions.assertTrue(locked);
@@ -47,13 +47,10 @@ public class SimpleLockTest {
 
     @Test
     public void simpleLockHandler() {
-        final var simpleLock = LockRegistry.simpleLock();
+        final var simpleLock = LockRegistry.getSimpleLock();
         final var locker = simpleLock.get("test");
-        locker.handler()
-                .accept(locked -> {
-                    Assertions.assertTrue(locked);
-                    Assertions.assertFalse(locker.isReleased());
-                });
+        locker.accept(() -> Assertions.assertFalse(locker.isReleased()))
+                .get();
         Assertions.assertTrue(locker.isReleased());
     }
 }

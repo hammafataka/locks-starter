@@ -1,8 +1,9 @@
 package dev.mfataka.locks.api.factory;
 
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+
+import javax.annotation.concurrent.ThreadSafe;
 
 import dev.mfataka.locks.api.base.AutoHandler;
 import dev.mfataka.locks.api.base.BaseLocker;
@@ -11,17 +12,12 @@ import dev.mfataka.locks.api.handler.SimpleAutoHandler;
 /**
  * @author HAMMA FATAKA
  */
+@ThreadSafe
 public interface AutoHandlerFactory {
-    Map<BaseLocker, AutoHandler> handlers = new ConcurrentHashMap<>();
+    Map<BaseLocker, AutoHandler<?>> handlers = new ConcurrentHashMap<>();
 
-    static AutoHandler getOrCreateHandler(final BaseLocker baseLock) {
-        final var handler = handlers.get(baseLock);
-        if (Objects.nonNull(handler)) {
-            return handler;
-        }
-        final var createdLock = SimpleAutoHandler.of(baseLock);
-        handlers.put(baseLock, createdLock);
-        return createdLock;
+    static AutoHandler<?> getOrCreateHandler(final BaseLocker baseLock) {
+        return handlers.computeIfAbsent(baseLock, SimpleAutoHandler::of);
     }
 
 

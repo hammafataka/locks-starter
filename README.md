@@ -15,9 +15,11 @@ distributed, reactive, and local locks.
   protect your methods.
 - **Unified Aspect:** One AOP aspect covers all lock annotations—no duplicated logic.
 - **Manual API:** Obtain and operate on locks/lockers directly from Java, for advanced scenarios.
-- **AutoHandler:** Automatic lock-acquire, run, and release pattern for any code block.
+- **AutoHandler:** Automatic lock-acquire, run, and release pattern for any code block — no booleans, mandatory failure handling.
+- **Reactive Lock API:** Critical section + fallback pattern with `Supplier<Mono<T>>` / `Supplier<Flux<T>>` — lock failure is always handled explicitly.
 - **SpEL Support:** Dynamic lock names using Spring Expression Language.
 - **Spring Native:** Distributed locks are injectable beans; local locks are accessible statically.
+- **Thread-Safe:** All local lock registries use atomic `ConcurrentHashMap` operations. Core lock classes are annotated `@ThreadSafe`.
 - **Annotation Processor:** Contains annotation processor for easier use of the library and catching common mistakes on
   compile time instead of runtime surprises.
 
@@ -46,7 +48,6 @@ implementation(project(":locks-starter-core"))
 Local, non-distributed lock (static, JVM-wide):
 
 ```java
-
 @SimpleLocked(name = "#user.id + '-local-lock'", waitFor = 30)
 public void processLocal(User user) {
     // critical section (local)
@@ -60,7 +61,6 @@ public void processLocal(User user) {
 Distributed (e.g., JDBC-backed) lock for cluster-wide safety:
 
 ```java
-
 @DistributedLocked(name = "#orderId + '-distributed-lock'", waitFor = 60)
 public void processDistributed(String orderId) {
     // critical section (distributed)
@@ -74,7 +74,6 @@ public void processDistributed(String orderId) {
 Non-blocking/reactive local lock (JVM scope):
 
 ```java
-
 @ReactiveLocked(name = "'reactive-' + #jobId")
 public Mono<Void> processLocalReactive(String jobId) {
     // critical section (reactive, local)
@@ -89,7 +88,6 @@ public Mono<Void> processLocalReactive(String jobId) {
 Non-blocking/reactive distributed lock:
 
 ```java
-
 @ReactiveDistributedLocked(name = "'rdist-' + #itemId")
 public Mono<Void> processDistributedReactive(String itemId) {
     // critical section (reactive, distributed)
@@ -107,13 +105,9 @@ public Mono<Void> processDistributedReactive(String itemId) {
 
 ## 🛠️ Manual Lock/Locker Usage
 
-### Obtain Locks via Registry (for non-distributed/simple/reacive locks)
+### Obtain Locks via Registry (for non-distributed/simple/reactive locks)
 
 ```java
-import dev.mfataka.locks.api.ReactiveLocker;
-import dev.mfataka.locks.api.base.Lock;
-import dev.mfataka.locks.core.factory.LockRegistry;
-import dev.mfataka.locks.core.locker.simple.SimpleLocker;
 
 public class SomeService {
 
@@ -142,83 +136,208 @@ public class SomeService {
 ### Obtain Distributed Locks via Spring DI
 
 ```java
-import dev.mfataka.locks.api.factory.DistributedLock;
-import dev.mfataka.locks.api.factory.ReactiveDistributedLock;
 
 public class SomeService {
 
-    @Autowired
-    private DistributedLock distributedLockFactory;
+  @Autowired
+  private DistributedLock distributedLockFactory;
 
-    @Autowired
-    private ReactiveDistributedLock reactiveDistributedLockFactory;
+  @Autowired
+  private ReactiveDistributedLock reactiveDistributedLockFactory;
 
-    public Object someMethod() {
-        // Use distributedLocker
-        final var locker = distributedLockFactory.get("shared-resource");
-        if (locker.tryLock()) {
-            try {
-                // cluster-wide safe section
-            } finally {
-                locker.releaseLock();
-            }
-        }
+  public Object someMethod() {
+    // Use distributedLocker
+    final var locker = distributedLockFactory.get("shared-resource");
+    if (locker.tryLock()) {
+      try {
+        // cluster-wide safe section
+      } finally {
+        locker.releaseLock();
+      }
     }
+  }
 }
 ```
 
 ---
 
-## 🤖 Using `AutoHandler` for Automatic Lock Handling
+## 🤖 AutoHandler — Automatic Lock Handling
 
-No more manual try-finally! Just use `handler()`:
+No more manual try-finally, no booleans to check. The `AutoHandler` acquires the lock, runs your critical section, and releases automatically. If the lock cannot be acquired, it either throws `LockAcquisitionException` or invokes your fallback.
 
-```java
-public class SomeService {
+### Basic usage — run a critical section
 
-    public Object someMethod() {
-        SimpleLocker locker = LockRegistry.simpleLock().get("autohandle");
-        locker.handler()
-                .accept(locked -> {
-                    if (locked) {
-                        // safely do work
-                    }
-                });
-
-        // Or return a result with thenReturn
-        int result = locker.<Integer>handler()
-                .map(locked -> {
-                    if (locked) {
-                        return 1;
-                    }
-                    return 0;
-                })
-                .block();
-    }
-}
-```
-
-With timeout:
+Every `BaseLocker` (simple, distributed, reactive-distributed) has shorthand `accept()`, `map()`, and `handler()` methods built in, so you don't need to call `AutoHandler.of(locker)` explicitly:
 
 ```java
-public class SomeService {
+SimpleLocker locker = LockRegistry.simpleLock().get("autohandle");
 
-    public Object someMethod() {
-        locker.<Object>handler()
-                .map(Duration.ofSeconds(10), locked -> doSomething());
-    }
-}
+// Shorthand — directly on the locker
+locker.accept(() -> doCriticalWork()).get();
+
+String result = locker.map(() -> computeResult()).get();
+
+// Equivalent long form via AutoHandler.of()
+AutoHandler.of(locker)
+        .accept(() -> doCriticalWork())
+        .get();
+
+String result = AutoHandler.of(locker)
+        .map(() -> computeResult())
+        .get();
 ```
 
-For distributed or reactive distributed lockers, call `handler()` as well.
+Use `locker.handler()` to get a bare `AutoHandler` if you need to chain error handlers before setting the critical section:
+
+```java
+String result = locker.handler()
+        .doOnError(ex -> log.error("failed", ex))
+        .map(() -> computeResult())
+        .onErrorReturn("default")
+        .get();
+```
+
+### With timeout
+
+```java
+String result = AutoHandler.of(locker)
+        .map(() -> computeResult())
+        .get(Duration.ofSeconds(10));
+```
+
+### With fallback — `getOrElse`
+
+If the lock is not acquired, execute the fallback instead of throwing:
+
+```java
+// Without timeout — try once, fallback if not acquired
+String result = AutoHandler.of(locker)
+        .map(() -> fetchFromRemote())
+        .getOrElse(() -> fetchFromCache());
+
+// With timeout — retry for duration, fallback if still not acquired
+String result = AutoHandler.of(locker)
+        .map(() -> fetchFromRemote())
+        .getOrElse(Duration.ofSeconds(5), () -> fetchFromCache());
+```
+
+### Error handling
+
+Error handlers apply to exceptions thrown **during** the critical section. `LockAcquisitionException` (lock not acquired) bypasses the error chain entirely — use `getOrElse` to handle that case.
+
+```java
+String result = AutoHandler.<String>of(locker)
+        .<String>map(() -> riskyOperation())
+        .doOnError(ex -> log.error("Operation failed", ex))        // side-effect logging
+        .onErrorResume(ex -> computeFallbackValue(ex))              // recover with computed value
+        .onErrorReturn("default")                                   // recover with static value
+        .onErrorMap(IllegalStateException.class, ex -> new AppException(ex))  // transform exception
+        .get();
+```
+
+### Chaining `accept` and `map`
+
+```java
+// accept → map: runnable runs first, then supplier returns value
+AutoHandler.of(locker)
+        .accept(() -> prepareState())
+        .map(() -> computeResult())
+        .get();
+
+// map → accept: previous map becomes side effect, accept runs after
+AutoHandler.<String>of(locker)
+        .map(() -> { logSomething(); return "ignored"; })
+        .accept(() -> doWork())
+        .get();
+```
+
+### Terminal methods
+
+| Method | Lock not acquired | Lock acquired |
+|---|---|---|
+| `get()` | Throws `LockAcquisitionException` | Runs critical section |
+| `get(Duration)` | Retries, then throws `LockAcquisitionException` | Runs critical section |
+| `getOrElse(Supplier)` | Runs fallback supplier | Runs critical section |
+| `getOrElse(Duration, Supplier)` | Retries, then runs fallback | Runs critical section |
+
+---
+
+## ⚡ Reactive Lock API
+
+The reactive lock API uses `Supplier<Mono<T>>` and `Supplier<Flux<T>>` — **no booleans**. The critical section only executes when the lock is held. Lock failure is always handled explicitly.
+
+### Try once — with default error
+
+```java
+ReactiveLocker locker = LockRegistry.reactiveLock().get("my-lock");
+
+// Throws LockAcquisitionException if not acquired
+Mono<String> result = locker.tryLock(() -> doReactiveWork());
+```
+
+### Try once — with fallback
+
+```java
+Mono<String> result = locker.tryLock(
+        () -> doReactiveWork(),
+        () -> Mono.just("fallback-value")
+);
+```
+
+### Retry with timeout — with default error
+
+```java
+// Retries for 10 seconds, then throws LockAcquisitionException
+Mono<String> result = locker.obtainLock(
+        Duration.ofSeconds(10),
+        () -> doReactiveWork()
+);
+```
+
+### Retry with timeout — with fallback
+
+```java
+Mono<String> result = locker.obtainLock(
+        Duration.ofSeconds(10),
+        () -> doReactiveWork(),
+        () -> Mono.error(new CustomException("lock unavailable"))
+);
+```
+
+### Flux variants
+
+```java
+// Try once
+Flux<Item> items = locker.tryLockMany(() -> fetchItems());
+
+// With timeout and fallback
+Flux<Item> items = locker.obtainLockMany(
+        Duration.ofSeconds(10),
+        () -> fetchItems(),
+        () -> Flux.empty()
+);
+```
+
+### Reactive API summary
+
+| Method | Lock not acquired | Lock acquired |
+|---|---|---|
+| `tryLock(criticalSection)` | `LockAcquisitionException` | Runs critical section |
+| `tryLock(criticalSection, fallback)` | Runs fallback | Runs critical section |
+| `obtainLock(timeout, criticalSection)` | Retries, then `LockAcquisitionException` | Runs critical section |
+| `obtainLock(timeout, criticalSection, fallback)` | Retries, then runs fallback | Runs critical section |
+| `tryLockMany(criticalSection)` | `LockAcquisitionException` | Runs critical section |
+| `tryLockMany(criticalSection, fallback)` | Runs fallback | Runs critical section |
+| `obtainLockMany(timeout, criticalSection)` | Retries, then `LockAcquisitionException` | Runs critical section |
+| `obtainLockMany(timeout, criticalSection, fallback)` | Retries, then runs fallback | Runs critical section |
 
 ---
 
 ## 🏗️ How It Works
 
 1. Annotate or acquire a lock/locker.
-2. Aspect or manual code obtains/release lock as needed.
-3. AutoHandler provides safe, functional execution pattern.
+2. Aspect or manual code obtains/releases lock as needed.
+3. AutoHandler / reactive API provides safe, functional execution pattern with mandatory failure handling.
 4. Distributed locks are safe across the cluster; local locks are JVM-wide.
 
 ---
@@ -226,20 +345,18 @@ For distributed or reactive distributed lockers, call `handler()` as well.
 ## 📚 Core API Example
 
 ```java
-// Create and use simple locker manually
 public class SomeService {
 
     SimpleLocker locker = LockRegistry.simpleLock().get("demo-lock");
 
     public Object someMethod() {
-        if (locker.tryLock()) {
-            try {
-                // locked section
-            } finally {
-                locker.releaseLock();
-            }
-        }
+        // Using AutoHandler
+        return AutoHandler.of(locker)
+                .map(() -> computeResult())
+                .getOrElse(() -> defaultValue());
+    }
 
+    public void cleanup() {
         // Clean up old locks
         LockRegistry.simpleLock().clearAllLocks(Duration.ofHours(1));
 
@@ -255,7 +372,6 @@ public class SomeService {
 ## 🪝 Spring Boot Distributed Example
 
 ```java
-
 @Service
 public class MyService {
     private final DistributedLock distributedLock;
@@ -266,13 +382,9 @@ public class MyService {
 
     public void doCritical() {
         var locker = distributedLock.get("db-backed-critical");
-        if (locker.tryLock()) {
-            try {
-                // safe cluster-wide!
-            } finally {
-                locker.releaseLock();
-            }
-        }
+        AutoHandler.of(locker)
+                .accept(() -> doClusterWideCriticalWork())
+                .get(Duration.ofSeconds(30));
     }
 }
 ```
@@ -311,7 +423,6 @@ This class allows you to:
 This bean is automatically registered if you include the starter and use Spring Boot.
 
 ```java
-
 @ConfigurationProperties(prefix = "locks.starter")
 @EnableConfigurationProperties(LocksCorePropertyConfig.class)
 public class LocksCorePropertyConfig {
@@ -323,16 +434,17 @@ public class LocksCorePropertyConfig {
 
 ### 2. Properties
 
-| Property                          | Type     | Default  | Description                                            |
-|-----------------------------------|----------|----------|--------------------------------------------------------|
-| `locks.starter.enabled`           | boolean  | `true`   | Enable/disable the lock library.                       |
-| `locks.starter.debug-enabled`     | boolean  | `true`   | Enable debug logs for lock operations.                 |
-| `locks.starter.max-age`           | duration | `5m`     | Max age for a lock; locks older than this are removed. |
-| `locks.starter.cleanup-interval`  | duration | `4m`     | Interval between automatic lock cleanups.              |
-| `locks.starter.endpoint.base-url` | string   | `/locks` | Base URL for lock management endpoints.                |
-| `locks.starter.endpoint.secure`   | boolean  | `true`   | Require authentication for lock endpoints.             |
-| `locks.starter.endpoint.username` | string   | `lock`   | Management endpoint username.                          |
-| `locks.starter.endpoint.password` | string   | `lock`   | Management endpoint password.                          |
+| Property                          | Type     | Default  | Description                                                    |
+|-----------------------------------|----------|----------|----------------------------------------------------------------|
+| `locks.starter.enabled`           | boolean  | `true`   | Enable/disable the lock library.                               |
+| `locks.starter.debug-enabled`     | boolean  | `true`   | Enable debug logs for lock operations.                         |
+| `locks.starter.max-age`           | duration | `5m`     | Max age for a lock; locks older than this are removed.         |
+| `locks.starter.cleanup-interval`  | duration | `4m`     | Interval between automatic lock cleanups.                      |
+| `locks.starter.release-mechanism` | enum     | `DELETE` | Mode to either keep records or delete when releasing its lock. |
+| `locks.starter.endpoint.base-url` | string   | `/locks` | Base URL for lock management endpoints.                        |
+| `locks.starter.endpoint.secure`   | boolean  | `true`   | Require authentication for lock endpoints.                     |
+| `locks.starter.endpoint.username` | string   | `lock`   | Management endpoint username.                                  |
+| `locks.starter.endpoint.password` | string   | `lock`   | Management endpoint password.                                  |
 
 ---
 
@@ -345,6 +457,7 @@ locks:
     debug-enabled: false
     max-age: 10m
     cleanup-interval: 5m
+    release-mechanism: keep
     endpoint:
       base-url: /locks
       secure: true
@@ -386,6 +499,7 @@ public class AppConfig {
                 true,                  // debugEnabled
                 Duration.ofMinutes(5), // maxAge
                 Duration.ofMinutes(4), // cleanupInterval
+                JdbcReleaseMechanism.DELETE, // mechanism of releasing jdbc locks
                 new EndpointProperties("/locks", true, "lock", "lock")
         );
     }
@@ -411,9 +525,8 @@ This ensures only authorized users can access lock management HTTP endpoints.
 ### 7. Automatic Lock Cleanup
 
 The `maxAge` and `cleanupInterval` properties control how old locks are allowed to remain before they are automatically
-purged.  
-During cleanup, any lock older than `maxAge` is forcibly removed.
-
+purged.
+During cleanup, any lock older than `maxAge` is forcibly removed. Locks that were never acquired (`lastLockedAt == 0`) are not considered expired.
 
 ---
 
@@ -442,22 +555,22 @@ The `SimpleJdbcService` provides distributed locking using a relational database
 It is responsible for:
 
 - Creating and maintaining the lock table
-- Inserting, checking, and removing lock records
+- Inserting, checking, and removing lock records it is set on JdbcReleaseMechanism.DELETE
 - Automatically cleaning up expired locks
 
 ---
 
 ## ⚡ Why Do You Need a Table?
 
-To coordinate locks across a distributed system (many app nodes), the service stores locks in a single database table.  
+To coordinate locks across a distributed system (many app nodes), the service stores locks in a single database table.
 This ensures that only one owner holds a lock at any time, cluster-wide.
 
 ---
 
 ## 🗄️ Required Table: `distributed_locks`
 
-This table is **created automatically** if missing, but you can also create it manually.  
-It should be available to the application’s configured datasource.
+This table is **created automatically** if missing, but you can also create it manually.
+It should be available to the application's configured datasource.
 
 ### Schema (MySQL/PostgreSQL syntax):
 
@@ -485,6 +598,7 @@ The `SimpleJdbcService` class is responsible for:
 - **Table creation**: Ensures `distributed_locks` exists at startup (`@PostConstruct`)
 - **Insert lock**: Tries to insert a lock row (`insertLock`)
 - **Check lock**: Verifies if a lock is held or held by specific owner
+- **Release lock**: Release locks by name, by owner, or all
 - **Delete lock**: Deletes locks by name, by owner, or all
 - **Cleanup expired locks**: Removes locks older than a configurable max age (`cleanExpiredLocks`)
 - **List/find**: Query all existing distributed locks
@@ -496,6 +610,7 @@ The `SimpleJdbcService` class is responsible for:
 - The `locked_at` field is a UNIX timestamp of when the lock was acquired.
 - The library periodically runs a cleanup:
     - Deletes any lock where `locked_at < (now - maxAge)`
+    - Locks with `locked_at == 0` (never acquired) are skipped
     - `maxAge` is settable via configuration (see your main README)
     - This prevents zombie/abandoned locks from blocking your system.
 
@@ -571,7 +686,6 @@ the lock).
 ### ❌ Invalid — missing `throws` and not catching exception
 
 ```java
-
 @DistributedLocked(name = "myLock")
 public void criticalSection() {
     // ERROR: Must declare throws or catch LockAlreadyAcquiredException
@@ -581,7 +695,6 @@ public void criticalSection() {
 ### ❌ Invalid — no method body
 
 ```java
-
 @SimpleLocked(name = "foo")
 public void noImpl();
 ```
@@ -589,7 +702,6 @@ public void noImpl();
 ### ✅ Valid — method declares throws
 
 ```java
-
 @DistributedLocked(name = "job")
 public void runJob() throws LockAlreadyAcquiredException {
     // safe: method may throw lock exception
@@ -599,7 +711,6 @@ public void runJob() throws LockAlreadyAcquiredException {
 ### ✅ Valid — catches exception
 
 ```java
-
 @ReactiveLocked(name = "reactive")
 public void process() {
     try {
@@ -632,7 +743,6 @@ dependencies {
 <summary>Maven</summary>
 
 ```xml
-
 <dependency>
     <groupId>dev.mfataka</groupId>
     <artifactId>locks-starter-processor</artifactId>

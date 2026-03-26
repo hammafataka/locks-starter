@@ -2,9 +2,10 @@ package dev.mfataka.locks.core.locker.reactive;
 
 import java.time.Duration;
 import java.util.Collection;
-import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+
+import javax.annotation.concurrent.ThreadSafe;
 
 import lombok.Getter;
 
@@ -15,15 +16,16 @@ import dev.mfataka.locks.api.context.LockContext;
 import dev.mfataka.locks.api.enums.LockMode;
 import dev.mfataka.locks.api.enums.LockType;
 import dev.mfataka.locks.api.factory.AutoHandlerFactory;
-import dev.mfataka.locks.api.locker.JvmLocker;
+import dev.mfataka.locks.core.utils.LockerUtils;
 
 /**
  * @author HAMMA FATAKA
  */
+@ThreadSafe
 public class ReactiveLock implements Lock<ReactiveLocker> {
     public static final String DEFAULT_LOCK_KEY = "DEFAULT_REACTIVE_LOCK";
 
-    private final Map<String, ReactiveLocker> reactiveLockers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ReactiveLocker> reactiveLockers = new ConcurrentHashMap<>();
     @Getter
     private final LockContext lockContext;
 
@@ -38,40 +40,28 @@ public class ReactiveLock implements Lock<ReactiveLocker> {
 
     @Override
     public ReactiveLocker get(final String lockName) {
-        return getOrCreateLock(lockName, false);
+        return getOrCreateLock(lockName);
     }
 
-    public ReactiveLocker getOrCreateLock(boolean debugEnabled) {
-        return getOrCreateLock(DEFAULT_LOCK_KEY, debugEnabled);
-
-    }
 
     public ReactiveLocker getOrCreateLock() {
-        return getOrCreateLock(DEFAULT_LOCK_KEY, false);
+        return getOrCreateLock(DEFAULT_LOCK_KEY);
     }
 
-    public ReactiveLocker getOrCreateLock(final String name, boolean debugEnabled) {
-        final var lock = reactiveLockers.get(name);
-        if (Objects.nonNull(lock)) {
-            return lock;
-        }
-        return createDefaultLock(name, debugEnabled);
+    public ReactiveLocker getOrCreateLock(final String name) {
+        return reactiveLockers.computeIfAbsent(name, DefaultReactiveLocker::of);
     }
 
-    private ReactiveLocker createDefaultLock(final String name, final boolean debugEnabled) {
-        final var reactiveLock = DefaultReactiveLocker.of(name, debugEnabled);
-        reactiveLockers.put(name, reactiveLock);
-        return reactiveLock;
-    }
 
-    public void remove(final String key) {
+    public boolean remove(final String key) {
         final var reactiveLock = reactiveLockers.get(key);
         if (Objects.isNull(reactiveLock)) {
-            return;
+            return false;
         }
         final var lock = reactiveLock.getLock();
         AutoHandlerFactory.removeHandler(lock);
-        reactiveLockers.remove(key);
+        final var result = reactiveLockers.remove(key);
+        return result != null;
     }
 
     public boolean exists(final String key) {
@@ -80,25 +70,12 @@ public class ReactiveLock implements Lock<ReactiveLocker> {
 
     @Override
     public int clearAllLocks(final Duration maxAge) {
-        final var list = reactiveLockers.values()
-                .stream()
-                .filter(Locker.expiredPredicate(maxAge))
-                .toList();
-        list.forEach(locker -> reactiveLockers.remove(locker.getLockName()));
-        return list.size();
-
+        return LockerUtils.clearLocksAtomic(reactiveLockers, reactiveLocker -> reactiveLocker.isExpired(maxAge));
     }
 
     @Override
     public int clearAllLocks() {
-        final var allReleasedLocks = reactiveLockers.values()
-                .stream()
-                .map(ReactiveLocker::getLock)
-                .filter(JvmLocker::isReleased)
-                .toList();
-
-        allReleasedLocks.forEach(lock -> reactiveLockers.remove(lock.getLockName()));
-        return allReleasedLocks.size();
+        return LockerUtils.clearLocksAtomic(reactiveLockers, reactiveLocker -> reactiveLocker.getLock().isReleased());
     }
 
     @Override

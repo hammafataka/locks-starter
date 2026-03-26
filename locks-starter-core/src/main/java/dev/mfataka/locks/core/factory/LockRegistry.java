@@ -1,26 +1,33 @@
 package dev.mfataka.locks.core.factory;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import javax.annotation.concurrent.ThreadSafe;
+
 import dev.mfataka.locks.api.Locker;
+import dev.mfataka.locks.api.ReactiveLocker;
 import dev.mfataka.locks.api.base.Lock;
 import dev.mfataka.locks.api.context.LockContext;
 import dev.mfataka.locks.api.factory.DistributedLock;
 import dev.mfataka.locks.api.factory.ReactiveDistributedLock;
 import dev.mfataka.locks.api.service.JdbcService;
+import dev.mfataka.locks.core.descriptor.LockDescriptor;
 import dev.mfataka.locks.core.locker.distibuted.SimpleDistributedLock;
 import dev.mfataka.locks.core.locker.reactive.ReactiveLock;
 import dev.mfataka.locks.core.locker.reactive.distributed.DefaultReactiveDistributedLock;
 import dev.mfataka.locks.core.locker.simple.SimpleJvmLock;
 import dev.mfataka.locks.core.locker.simple.SimpleLock;
+import dev.mfataka.locks.core.locker.simple.SimpleLocker;
 
 /**
  * @author HAMMA FATAKA
  */
+@ThreadSafe
 public interface LockRegistry {
 
 
@@ -35,23 +42,39 @@ public interface LockRegistry {
     Map<String, Lock<?>> lockFactories = Stream.of(REACTIVE_LOCK_FACTORY, SIMPLE_LOCK_FACTORY, DEFAULT_JVM_LOCK_FACTORY)
             .collect(Collectors.toConcurrentMap(lock -> lock.getLockContext().factoryName(), Function.identity()));
 
-    DistributedLock distributedLock();
 
-    ReactiveDistributedLock reactiveDistributedLock();
+    int clean(final LockDescriptor descriptor);
 
-    default Map<String, Lock<?>> getLockFactories() {
-        return lockFactories;
+    int cleanAll(Duration maxAge);
+
+    int cleanAll();
+
+    static SimpleLocker createSimpleLocker(final String lockName) {
+        return getSimpleLock().get(lockName);
     }
 
-    static ReactiveLock reactiveLock() {
+    static ReactiveLocker createReactiveLocker(final String lockName) {
+        return getReactiveLock().get(lockName);
+    }
+
+    static SimpleLock createSimpleLock(final String key, final LockContext context) {
+        return (SimpleLock) lockFactories.computeIfAbsent(key, s -> SimpleLock.create(context));
+    }
+
+    static ReactiveLock createReactiveLock(final String key, final LockContext context) {
+        return (ReactiveLock) lockFactories.computeIfAbsent(key, s -> ReactiveLock.create(context));
+    }
+
+
+    static ReactiveLock getReactiveLock() {
         return REACTIVE_LOCK_FACTORY;
     }
 
-    static SimpleLock simpleLock() {
+    static SimpleLock getSimpleLock() {
         return SIMPLE_LOCK_FACTORY;
     }
 
-    static SimpleJvmLock defaultJvmLock() {
+    static SimpleJvmLock getSimpleJvmLock() {
         return DEFAULT_JVM_LOCK_FACTORY;
     }
 
@@ -60,9 +83,15 @@ public interface LockRegistry {
     }
 
     static ReactiveDistributedLock crateReactiveDistributedLock(final JdbcService jdbcService, final LockContext lockContext) {
-        final var lockContextForDelegateFactory = new LockContext(lockContext.factoryName() + "_reactive", lockContext.isCleanable(), lockContext.debugEnabled());
-        final var distributedLockFactory = createDistributedLock(jdbcService, lockContextForDelegateFactory);
-        return (ReactiveDistributedLock) lockFactories.computeIfAbsent(lockContext.factoryName(), key -> DefaultReactiveDistributedLock.of(distributedLockFactory, lockContext));
+        final var existing = lockFactories.get(lockContext.factoryName());
+        if (existing instanceof ReactiveDistributedLock rdl) {
+            return rdl;
+        }
+        final var delegateContext = new LockContext(lockContext.factoryName() + "_reactive", lockContext.isCleanable());
+        final var distributedLockFactory = createDistributedLock(jdbcService, delegateContext);
+        final var reactiveDistributed = DefaultReactiveDistributedLock.of(distributedLockFactory, lockContext);
+        final var previous = lockFactories.putIfAbsent(lockContext.factoryName(), reactiveDistributed);
+        return previous instanceof ReactiveDistributedLock rdl ? rdl : reactiveDistributed;
     }
 
 
@@ -102,9 +131,12 @@ public interface LockRegistry {
                 .toList();
     }
 
+    default Map<String, Lock<?>> getLockFactories() {
+        return lockFactories;
+    }
 
     private static LockContext standardLockContextFor(final Class<?> lockRegistryClass) {
-        return new LockContext(STANDARD_PREFIX + lockRegistryClass.getSimpleName(), true, true);
+        return LockContext.cleanable(STANDARD_PREFIX + lockRegistryClass.getSimpleName());
     }
 
 }

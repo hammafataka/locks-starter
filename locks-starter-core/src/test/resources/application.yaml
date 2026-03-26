@@ -29,7 +29,7 @@ locks.starter:
   debug-enabled: true
   max-age: 30s
   cleanup-interval: 30s
+  release-mechanism: keep
   endpoint:
     base-url: "/locks"
     secure: false
-

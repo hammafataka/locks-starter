@@ -21,7 +21,7 @@ import dev.mfataka.locks.api.annotation.DistributedLocked;
 import dev.mfataka.locks.api.annotation.ReactiveDistributedLocked;
 import dev.mfataka.locks.api.annotation.ReactiveLocked;
 import dev.mfataka.locks.api.annotation.SimpleLocked;
-import dev.mfataka.locks.api.exception.LockAlreadyAcquiredException;
+import dev.mfataka.locks.api.exception.LockAcquisitionException;
 
 /**
  * @author HAMMA FATAKA
@@ -34,7 +34,7 @@ import dev.mfataka.locks.api.exception.LockAlreadyAcquiredException;
 )
 @SupportedSourceVersion(SourceVersion.RELEASE_17)
 public class LockedMethodSignatureProcessor extends AbstractProcessor {
-    private static final Class<LockAlreadyAcquiredException> EXCEPTION = LockAlreadyAcquiredException.class;
+    private static final Class<LockAcquisitionException> EXCEPTION = LockAcquisitionException.class;
     private Messager messager;
     private Trees trees;
 

@@ -3,24 +3,25 @@ package dev.mfataka.locks.api.handler;
 import static java.util.Objects.requireNonNull;
 
 import java.time.Duration;
-import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 import javax.annotation.concurrent.ThreadSafe;
 
 import org.jetbrains.annotations.Blocking;
+import org.jetbrains.annotations.Nullable;
 
 import lombok.AccessLevel;
 import lombok.RequiredArgsConstructor;
 
 import dev.mfataka.locks.api.base.AutoHandler;
 import dev.mfataka.locks.api.base.BaseLocker;
-
+import dev.mfataka.locks.api.exception.LockAcquisitionException;
 
 /**
- * @author HAMMA FATAKA (mfataka@monetplus.cz)
+ * @author HAMMA FATAKA
  */
 @Blocking
 @ThreadSafe
@@ -29,158 +30,199 @@ public final class SimpleAutoHandler<T> implements AutoHandler<T> {
 
     private final BaseLocker lock;
 
-    /**
-     * when function is non-null, we run return-mode
-     */
-    private final Function<Boolean, ? extends T> mapper;
-    /**
-     * when consumer non-null, we run consumer-mode
-     */
-    private final Consumer<Boolean> consumer;
+    private final Runnable runnable;
+    private final Runnable mapSideEffects;
+    private final Supplier<? extends T> mapper;
 
-    /**
-     * null => tryLock; otherwise obtainLock(timeout)
-     */
-    private final Duration timeout;
-
-    /**
-     * error mapping policy (map & rethrow)
-     */
     private final Predicate<? super Throwable> mapPredicate;
     private final Function<? super Throwable, ? extends Throwable> errorMapper;
 
-    /**
-     * fallback policy (resume with value / swallow for consumer)
-     */
     private final Predicate<? super Throwable> fbPredicate;
     private final Function<? super Throwable, ? extends T> fallback;
 
-    private final Mode mode;
+    private final Predicate<? super Throwable> onErrorPredicate;
+    private final Consumer<? super Throwable> onErrorConsumer;
 
     public static <X> SimpleAutoHandler<X> of(final BaseLocker lock) {
         requireNonNull(lock, "lock");
-        return new SimpleAutoHandler<>(lock, null, null, null, null, null, null, null, Mode.UNKNOWN);
-    }
-
-
-    @Override
-    @SuppressWarnings("unchecked")
-    public AutoHandler<Void> accept(final Consumer<Boolean> lockResultAndExecute) {
-        requireNonNull(lockResultAndExecute, "lockResultAndExecute");
-        checkArgument(this.mode.isMapper(), "cannot use accept() after using map() functions");
-        return new SimpleAutoHandler<>(
-                lock,
-                null,
-                lockResultAndExecute,
-                null,
-                mapPredicate,
-                errorMapper,
-                fbPredicate,
-                (Function<? super Throwable, ? extends Void>) fallback,
-                Mode.CONSUME
-        );
-    }
-
-
-    @Override
-    @SuppressWarnings("unchecked")
-    public AutoHandler<Void> accept(final Duration timeout, final Consumer<Boolean> lockResultAndExecute) {
-        requireNonNull(timeout, "timeout");
-        requireNonNull(lockResultAndExecute, "lockResultAndExecute");
-        checkArgument(this.mode.isMapper(), "cannot use accept() after using map() functions");
-        return new SimpleAutoHandler<>(
-                lock,
-                null,
-                lockResultAndExecute,
-                timeout,
-                mapPredicate, errorMapper,
-                fbPredicate,
-                (Function<? super Throwable, ? extends Void>) fallback,
-                Mode.CONSUME
-        );
+        return new SimpleAutoHandler<>(lock, null, null, null, null, null, null, null, null, null);
     }
 
     @Override
-    public AutoHandler<T> map(final Function<Boolean, T> lockResultAndExecute) {
-        requireNonNull(lockResultAndExecute, "lockResultAndExecute");
-        checkArgument(this.mode.isConsume(), "cannot use map() after using accept() functions");
+    public AutoHandler<Void> accept(final Runnable criticalSection) {
+        requireNonNull(criticalSection, "criticalSection");
+
+        final Runnable newSideEffects;
+        if (this.mapSideEffects == null && this.mapper == null) {
+            newSideEffects = null;
+        } else {
+            newSideEffects = () -> {
+                if (this.mapSideEffects != null) this.mapSideEffects.run();
+                if (this.mapper != null) this.mapper.get();
+            };
+        }
+
+        final Runnable combined;
+        if (this.runnable == null && newSideEffects == null) {
+            combined = criticalSection;
+        } else {
+            combined = () -> {
+                if (newSideEffects != null) newSideEffects.run();
+                if (this.runnable != null) this.runnable.run();
+                criticalSection.run();
+            };
+        }
+
         return new SimpleAutoHandler<>(
                 lock,
-                lockResultAndExecute,
+                combined,
                 null,
                 null,
                 mapPredicate,
                 errorMapper,
                 fbPredicate,
-                fallback,
-                Mode.MAPPER
+                null,
+                onErrorPredicate,
+                onErrorConsumer
         );
     }
 
     @Override
-    public AutoHandler<T> map(final Duration timeout, final Function<Boolean, T> lockResultAndExecute) {
-        requireNonNull(timeout, "timeout");
-        requireNonNull(lockResultAndExecute, "lockResultAndExecute");
-        checkArgument(this.mode.isConsume(), "cannot use map() after using accept() functions");
+    public <R> AutoHandler<R> map(final Supplier<R> criticalSection) {
+        requireNonNull(criticalSection, "criticalSection");
+
+        // Fold existing mapper into side effects
+        final Runnable newSideEffects;
+        if (this.mapSideEffects == null && this.mapper == null) {
+            newSideEffects = null;
+        } else {
+            newSideEffects = () -> {
+                if (this.mapSideEffects != null) this.mapSideEffects.run();
+                if (this.mapper != null) this.mapper.get();
+            };
+        }
+
         return new SimpleAutoHandler<>(
                 lock,
-                lockResultAndExecute,
-                null,
-                timeout,
+                this.runnable,
+                newSideEffects,
+                criticalSection,
                 mapPredicate,
                 errorMapper,
-                fbPredicate,
-                fallback,
-                Mode.MAPPER
+                null,
+                null,
+                onErrorPredicate,
+                onErrorConsumer
         );
     }
-
 
     @Override
     public AutoHandler<T> onErrorMap(final Predicate<? super Throwable> predicate, final Function<? super Throwable, ? extends Throwable> mapperFn) {
         requireNonNull(predicate, "predicate");
         requireNonNull(mapperFn, "mapper");
-        return new SimpleAutoHandler<>(lock, mapper, consumer, timeout, predicate, mapperFn, fbPredicate, fallback, mode);
+        return new SimpleAutoHandler<>(lock, runnable, mapSideEffects, mapper, predicate, mapperFn, fbPredicate, fallback, onErrorPredicate, onErrorConsumer);
     }
 
     @Override
-    public AutoHandler<T> onErrorResume(Function<? super Throwable, T> fallback) {
+    public AutoHandler<T> onErrorResume(final Function<? super Throwable, T> fallback) {
         return onErrorResume(t -> true, fallback);
     }
 
     @Override
-    public AutoHandler<T> onErrorResume(final Predicate<? super Throwable> predicate, final Function<? super Throwable, T> fb) {
+    public AutoHandler<T> onErrorResume(final Predicate<? super Throwable> predicate,
+                                        final Function<? super Throwable, T> fb) {
         requireNonNull(predicate, "predicate");
         requireNonNull(fb, "fallback");
         return onErrorReturn(predicate, fb);
     }
 
     @Override
-    public AutoHandler<T> onErrorReturn(T fallback) {
-        return onErrorReturn(t -> true, t -> fallback);
+    public AutoHandler<T> doOnError(final Consumer<? super Throwable> consumer) {
+        return doOnError(t -> true, consumer);
     }
 
     @Override
-    public AutoHandler<T> onErrorReturn(final Predicate<? super Throwable> predicate, final Function<? super Throwable, ? extends T> fb) {
+    public AutoHandler<T> doOnError(final Predicate<? super Throwable> predicate,
+                                    final Consumer<? super Throwable> consumer) {
+        requireNonNull(predicate, "predicate");
+        requireNonNull(consumer, "consumer");
+        return new SimpleAutoHandler<>(lock, runnable, mapSideEffects, mapper, mapPredicate, errorMapper, fbPredicate, fallback, predicate, consumer);
+    }
+
+    @Override
+    public AutoHandler<T> onErrorReturn(final T fallbackValue) {
+        return onErrorReturn(t -> true, t -> fallbackValue);
+    }
+
+    @Override
+    public AutoHandler<T> onErrorReturn(final Predicate<? super Throwable> predicate,
+                                        final Function<? super Throwable, ? extends T> fb) {
         requireNonNull(predicate, "predicate");
         requireNonNull(fb, "fallback");
-        return new SimpleAutoHandler<>(lock, mapper, consumer, timeout, mapPredicate, errorMapper, predicate, fb, mode);
+        return new SimpleAutoHandler<>(lock, runnable, mapSideEffects, mapper, mapPredicate, errorMapper, predicate, fb, onErrorPredicate, onErrorConsumer);
+    }
+
+    @Override
+    public T get() {
+        return executeTryLock(null);
+    }
+
+    @Override
+    public T get(final Duration timeout) throws InterruptedException {
+        requireNonNull(timeout, "timeout");
+        return executeObtainLock(timeout, null);
+    }
+
+    @Override
+    public T getOrElse(final Supplier<T> fallback) {
+        requireNonNull(fallback, "fallback");
+        return executeTryLock(fallback);
+    }
+
+    @Override
+    public T getOrElse(final Duration timeout, final Supplier<T> fallback) throws InterruptedException {
+        requireNonNull(timeout, "timeout");
+        requireNonNull(fallback, "fallback");
+        return executeObtainLock(timeout, fallback);
+    }
+
+    @Override
+    public void getOrNothing(Runnable fallback) {
+        requireNonNull(fallback, "fallback");
+        executeTryLock(() -> {
+            fallback.run();
+            return null;
+        });
+    }
+
+    @Override
+    public void getOrNothing(Duration timeout, Runnable fallback) throws InterruptedException {
+        requireNonNull(timeout, "timeout");
+        requireNonNull(fallback, "fallback");
+        executeObtainLock(timeout, () -> {
+            fallback.run();
+            return null;
+        });
     }
 
 
-    @Override
-    public T block() {
-        final var acquired = isAcquired();
+    private T executeTryLock(@Nullable final Supplier<T> fallback) {
+        boolean acquired = false;
         try {
-            return switch (findMode()) {
-                case CONSUME -> {
-                    consumer.accept(acquired);
-                    yield null;
+            acquired = lock.tryLock();
+            if (!acquired) {
+                if (fallback != null) {
+                    return fallback.get();
                 }
-                case MAPPER -> mapper.apply(acquired);
-                default -> null;
-            };
+                throw new LockAcquisitionException("Failed to acquire lock [" + lock.getLockName() + "]");
+            }
+            if (runnable != null) runnable.run();
+            if (mapper != null) return mapper.get();
+            return null;
+        } catch (LockAcquisitionException lae) {
+            throw lae;
         } catch (Throwable t) {
+            notifyErrorConsumer(t);
             return handleThrowable(t);
         } finally {
             if (acquired) {
@@ -189,17 +231,41 @@ public final class SimpleAutoHandler<T> implements AutoHandler<T> {
         }
     }
 
-    private boolean isAcquired() {
-        return Objects.isNull(timeout) ? lock.tryLock() : obtainWithTimeout(timeout);
-    }
-
-
-    private boolean obtainWithTimeout(final Duration t) {
+    private T executeObtainLock(final Duration timeout, @Nullable final Supplier<T> fallback) throws InterruptedException {
+        boolean acquired = false;
         try {
-            return lock.obtainLock(t);
+            acquired = lock.obtainLock(timeout);
+            return executeReturn(acquired, fallback);
         } catch (InterruptedException ie) {
             Thread.currentThread().interrupt();
-            throw new RuntimeException(ie);
+            throw ie;
+        } catch (Throwable t) {
+            notifyErrorConsumer(t);
+            return handleThrowable(t);
+        } finally {
+            if (acquired) {
+                lock.releaseLock();
+            }
+        }
+    }
+
+    private T executeReturn(final boolean acquired, @Nullable final Supplier<T> fallback) {
+        if (!acquired) {
+            if (fallback != null) return fallback.get();
+            throw new LockAcquisitionException("Failed to acquire lock [" + lock.getLockName() + "]");
+        }
+        if (mapSideEffects != null) mapSideEffects.run();
+        if (runnable != null) runnable.run();
+        if (mapper != null) return mapper.get();
+        return null;
+    }
+
+    private void notifyErrorConsumer(final Throwable t) {
+        if (onErrorConsumer != null && (onErrorPredicate == null || onErrorPredicate.test(t))) {
+            try {
+                onErrorConsumer.accept(t);
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -214,36 +280,7 @@ public final class SimpleAutoHandler<T> implements AutoHandler<T> {
     }
 
     private static <X> X rethrow(Throwable t) {
-        if (t instanceof RuntimeException re) {
-            throw re;
-        }
+        if (t instanceof RuntimeException re) throw re;
         throw new RuntimeException(t);
-    }
-
-    private static void checkArgument(final boolean argument, final String message) {
-        if (argument) throw new IllegalArgumentException(message);
-    }
-
-
-    private Mode findMode() {
-        if (consumer != null) {
-            return Mode.CONSUME;
-        }
-        if (mapper != null) {
-            return Mode.MAPPER;
-        }
-        return Mode.UNKNOWN;
-    }
-
-    private enum Mode {
-        CONSUME, MAPPER, UNKNOWN;
-
-        public boolean isConsume() {
-            return this == CONSUME;
-        }
-
-        public boolean isMapper() {
-            return this == MAPPER;
-        }
     }
 }

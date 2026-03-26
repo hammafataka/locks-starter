@@ -6,42 +6,41 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import dev.mfataka.locks.api.service.JdbcService;
 import dev.mfataka.locks.core.AbstractLockTest;
-import dev.mfataka.locks.core.config.LocksCorePropertyConfig;
 
 /**
  * @author HAMMA FATAKA
  */
-public class StandardReliableLocksTest extends AbstractLockTest {
+public class DistributedLockRegistryTest extends AbstractLockTest {
 
-    private final StandardReliableLocks reliableLocks;
+    private final DistributedLockRegistry reliableLocks;
 
     @Autowired
-    public StandardReliableLocksTest(final JdbcService jdbcService, final LocksCorePropertyConfig config) {
-        this.reliableLocks = new StandardReliableLocksImp(jdbcService, config);
+    public DistributedLockRegistryTest(final JdbcService jdbcService) {
+        this.reliableLocks = new DistributedLockRegistryImp(jdbcService);
     }
 
 
     @Test
     void createSimple() {
-        final var simple = reliableLocks.createSimple("simple");
+        final var simple = LockRegistry.createSimpleLocker("simple");
         Assertions.assertNotNull(simple);
     }
 
     @Test
     void createReactive() {
-        final var reactiveLocker = reliableLocks.createReactive("createReactive");
+        final var reactiveLocker = LockRegistry.createReactiveLocker("createReactive");
         Assertions.assertNotNull(reactiveLocker);
     }
 
     @Test
-    void createDistributed() {
-        final var distributedLocker = reliableLocks.createDistributed("createDistributed");
+    void createDistributedLocker() {
+        final var distributedLocker = reliableLocks.createDistributedLocker("createDistributed");
         Assertions.assertNotNull(distributedLocker);
     }
 
     @Test
-    void createReactiveDistributed() {
-        final var reactiveDistributedLocker = reliableLocks.createReactiveDistributed("createReactiveDistributed");
+    void createReactiveDistributedLocker() {
+        final var reactiveDistributedLocker = reliableLocks.createReactiveDistributedLocker("createReactiveDistributed");
         Assertions.assertNotNull(reactiveDistributedLocker);
     }
 
