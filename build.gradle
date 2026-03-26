@@ -19,10 +19,12 @@ allprojects {
     apply plugin: 'jacoco'
     apply plugin: 'java-library'
     apply plugin: 'org.sonarqube'
+    apply plugin: 'maven-publish'
+    apply plugin: 'nebula.release'
     apply plugin: 'io.freefair.lombok'
     apply plugin: 'org.springframework.boot'
-    apply plugin: 'nebula.release'
     apply plugin: 'io.spring.dependency-management'
+
 
     group 'dev.mfataka'
 

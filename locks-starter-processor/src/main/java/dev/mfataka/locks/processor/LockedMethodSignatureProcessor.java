@@ -32,7 +32,7 @@ import dev.mfataka.locks.api.exception.LockAcquisitionException;
                 "dev.mfataka.locks.api.annotation.ReactiveDistributedLocked",
                 "dev.mfataka.locks.api.annotation.ReactiveLocked"}
 )
-@SupportedSourceVersion(SourceVersion.RELEASE_17)
+@SupportedSourceVersion(SourceVersion.RELEASE_21)
 public class LockedMethodSignatureProcessor extends AbstractProcessor {
     private static final Class<LockAcquisitionException> EXCEPTION = LockAcquisitionException.class;
     private Messager messager;
