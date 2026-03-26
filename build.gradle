@@ -47,6 +47,7 @@ allprojects {
 
     java {
         withJavadocJar()
+        withSourcesJar()
         toolchain {
             languageVersion = JavaLanguageVersion.of(21)
         }
@@ -59,12 +60,6 @@ allprojects {
         enabled = false
     }
 
-
-    tasks.register('sourcesJar', Jar) {
-        dependsOn classes
-        archiveClassifier.set('sources')
-        from sourceSets.main.allSource
-    }
     tasks.withType(Javadoc).configureEach {
         options.addStringOption('Xdoclint:none', '-quiet')
     }
