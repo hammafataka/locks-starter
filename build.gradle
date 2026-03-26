@@ -63,10 +63,7 @@ allprojects {
     tasks.withType(Javadoc).configureEach {
         options.addStringOption('Xdoclint:none', '-quiet')
     }
-    artifacts {
-        archives sourcesJar
-    }
-
+    
     test {
         jacoco {
             destinationFile = layout.buildDirectory.file("jacoco/jacocoTest.exec").get().asFile
