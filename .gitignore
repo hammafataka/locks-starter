@@ -34,3 +34,6 @@ out/
 .vscode/
 
 application-dev.*
+
+### macOS ###
+.DS_Store
