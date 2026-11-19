@@ -9,6 +9,8 @@ import dev.mfataka.locks.api.Locker;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 24.03.2026 19:24
  */
 @UtilityClass
 public class LockerUtils {
@@ -23,5 +25,9 @@ public class LockerUtils {
             }
         }
         return count;
+    }
+
+    public long currentUnixTimeSeconds() {
+        return System.currentTimeMillis() / 1000L;
     }
 }

@@ -12,17 +12,19 @@ import lombok.RequiredArgsConstructor;
 import dev.mfataka.locks.api.utils.LockLog;
 import dev.mfataka.locks.core.config.LocksCorePropertyConfig;
 import dev.mfataka.locks.core.descriptor.LockDescriptor;
-import dev.mfataka.locks.core.factory.DistributedLockRegistry;
+import dev.mfataka.locks.core.factory.LockRegistry;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 17.04.2025 15:50
  */
 @RequiredArgsConstructor
 public class LockCleanerService {
     private static final LockLog log = LockLog.of(LockCleanerService.class);
 
     private final LocksCorePropertyConfig locksCorePropertyConfig;
-    private final DistributedLockRegistry distributedLockRegistry;
+    private final LockRegistry lockRegistry;
     private final TaskScheduler threadPoolTaskScheduler;
 
 
@@ -35,16 +37,16 @@ public class LockCleanerService {
 
 
     public int cleanAll() {
-        return distributedLockRegistry.cleanAll();
+        return lockRegistry.cleanAll();
     }
 
     public void cleanAllExpired() {
-        final var cleaned = distributedLockRegistry.cleanAll(locksCorePropertyConfig.getMaxAge());
+        final var cleaned = lockRegistry.cleanAll(locksCorePropertyConfig.getMaxAge());
         log.debugIfEnabled("cleaned {} expired locks", cleaned);
 
     }
 
     public int clean(final LockDescriptor descriptor) {
-        return distributedLockRegistry.clean(descriptor);
+        return lockRegistry.clean(descriptor);
     }
 }

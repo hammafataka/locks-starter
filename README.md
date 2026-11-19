@@ -437,6 +437,7 @@ public class LocksCorePropertyConfig {
 | Property                          | Type     | Default  | Description                                                    |
 |-----------------------------------|----------|----------|----------------------------------------------------------------|
 | `locks.starter.enabled`           | boolean  | `true`   | Enable/disable the lock library.                               |
+| `locks.starter.distributed-enabled` | boolean | `true`  | Enable/disable database-backed (distributed) locks. When `false`, no `DataSource`/`JdbcService` is required and the lock table is not demanded; only local (JVM) and reactive locks are wired. Using `@DistributedLocked` / `@ReactiveDistributedLocked` while disabled fails fast. |
 | `locks.starter.debug-enabled`     | boolean  | `true`   | Enable debug logs for lock operations.                         |
 | `locks.starter.max-age`           | duration | `5m`     | Max age for a lock; locks older than this are removed.         |
 | `locks.starter.cleanup-interval`  | duration | `4m`     | Interval between automatic lock cleanups.                      |
@@ -454,6 +455,7 @@ public class LocksCorePropertyConfig {
 locks:
   starter:
     enabled: true
+    distributed-enabled: true   # set to false to run with local (JVM) locks only, no DataSource needed
     debug-enabled: false
     max-age: 10m
     cleanup-interval: 5m

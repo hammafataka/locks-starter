@@ -22,6 +22,8 @@ import dev.mfataka.locks.api.exception.LockAcquisitionException;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 27.03.2023 22:26
  */
 @Blocking
 @ThreadSafe

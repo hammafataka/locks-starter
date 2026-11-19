@@ -1,13 +1,12 @@
 package dev.mfataka.locks.core.service;
 
-import java.sql.SQLException;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 
 import javax.sql.DataSource;
 
-import org.springframework.dao.DataIntegrityViolationException;
+import dev.mfataka.locks.core.utils.LockerUtils;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.transaction.annotation.Isolation;
@@ -24,6 +23,8 @@ import dev.mfataka.locks.api.utils.LockLog;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 30.01.2026 16:15
  */
 @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRES_NEW)
 public class KeepRecordJdbcService implements JdbcService {
@@ -54,42 +55,43 @@ public class KeepRecordJdbcService implements JdbcService {
                     DistributedLocksTable.LOCKED_AT,
                     DistributedLocksTable.IS_LOCKED
             )).execute();
-        } catch (SQLException e) {
+        } catch (Throwable e) {
             log.debugIfEnabled("failed to ensure the table exists, ", e);
             throw new LockOperationException("Failed to ensure lock table exists", e);
         }
     }
 
     public boolean tryLock(final String name, final String ownerId) {
-        final var params = new MapSqlParameterSource()
-                .addValue("name", name)
-                .addValue("owner", ownerId);
-
-        int updated = jdbcTemplate.update("""
-                UPDATE %s
-                SET %s = :owner,
-                    %s = UNIX_TIMESTAMP(),
-                    %s = true
-                WHERE %s = :name
-                  AND %s = false
-                """.formatted(
-                DistributedLocksTable.TABLE,
-                DistributedLocksTable.OWNER,
-                DistributedLocksTable.LOCKED_AT,
-                DistributedLocksTable.IS_LOCKED,
-                DistributedLocksTable.NAME,
-                DistributedLocksTable.IS_LOCKED
-        ), params);
-
-        if (updated > 0) {
-            log.debugIfEnabled("acquired existing lock [{}] by update", name);
-            return true;
-        }
-
         try {
+            final var params = new MapSqlParameterSource()
+                    .addValue("name", name)
+                    .addValue("owner", ownerId)
+                    .addValue("lockedAt", LockerUtils.currentUnixTimeSeconds());
+
+            int updated = jdbcTemplate.update("""
+                    UPDATE %s
+                    SET %s = :owner,
+                        %s = :lockedAt,
+                        %s = true
+                    WHERE %s = :name
+                      AND %s = false
+                    """.formatted(
+                    DistributedLocksTable.TABLE,
+                    DistributedLocksTable.OWNER,
+                    DistributedLocksTable.LOCKED_AT,
+                    DistributedLocksTable.IS_LOCKED,
+                    DistributedLocksTable.NAME,
+                    DistributedLocksTable.IS_LOCKED
+            ), params);
+
+            if (updated > 0) {
+                log.debugIfEnabled("acquired existing lock [{}] by update", name);
+                return true;
+            }
+
             int inserted = jdbcTemplate.update("""
                     INSERT INTO %s (%s, %s, %s, %s)
-                    VALUES (:name, :owner, UNIX_TIMESTAMP(), true)
+                    VALUES (:name, :owner, :lockedAt, true)
                     """.formatted(
                     DistributedLocksTable.TABLE,
                     DistributedLocksTable.NAME,
@@ -103,7 +105,7 @@ public class KeepRecordJdbcService implements JdbcService {
                 log.debugIfEnabled("acquired new lock [{}] by insert", name);
             }
             return result;
-        } catch (DataIntegrityViolationException e) {
+        } catch (Throwable e) {
             log.debugIfEnabled("could not acquire lock [{}] (concurrent insert or already locked)", name, e);
             return false;
         }
@@ -122,43 +124,53 @@ public class KeepRecordJdbcService implements JdbcService {
     }
 
     public boolean isLockedBy(final String name, final String ownerId) {
-        final var result = count("""
-                SELECT COUNT(*)
-                FROM %s
-                WHERE %s = :name AND %s = :owner AND %s = true
-                """.formatted(
-                DistributedLocksTable.TABLE,
-                DistributedLocksTable.NAME,
-                DistributedLocksTable.OWNER,
-                DistributedLocksTable.IS_LOCKED
-        ), new MapSqlParameterSource()
-                .addValue("name", name)
-                .addValue("owner", ownerId)) > 0;
+        try {
+            final var result = count("""
+                    SELECT COUNT(*)
+                    FROM %s
+                    WHERE %s = :name AND %s = :owner AND %s = true
+                    """.formatted(
+                    DistributedLocksTable.TABLE,
+                    DistributedLocksTable.NAME,
+                    DistributedLocksTable.OWNER,
+                    DistributedLocksTable.IS_LOCKED
+            ), new MapSqlParameterSource()
+                    .addValue("name", name)
+                    .addValue("owner", ownerId)) > 0;
 
-        log.debugIfEnabled("lock [{}] is locked by [{}] with result [{}]", name, ownerId, result);
-        return result;
+            log.debugIfEnabled("lock [{}] is locked by [{}] with result [{}]", name, ownerId, result);
+            return result;
+        } catch (Exception e) {
+            log.debugIfEnabled("failed to check isLockedBy for lock [{}], owner [{}]", name, ownerId, e);
+            return false;
+        }
     }
 
     public boolean releaseLock(final String name, final String ownerId) {
-        final var updated = jdbcTemplate.update("""
-                UPDATE %s
-                SET %s = false
-                WHERE %s = :name
-                  AND %s = :owner
-                  AND %s = true
-                """.formatted(
-                DistributedLocksTable.TABLE,
-                DistributedLocksTable.IS_LOCKED,
-                DistributedLocksTable.NAME,
-                DistributedLocksTable.OWNER,
-                DistributedLocksTable.IS_LOCKED
-        ), new MapSqlParameterSource()
-                .addValue("name", name)
-                .addValue("owner", ownerId));
+        try {
+            final var updated = jdbcTemplate.update("""
+                    UPDATE %s
+                    SET %s = false
+                    WHERE %s = :name
+                      AND %s = :owner
+                      AND %s = true
+                    """.formatted(
+                    DistributedLocksTable.TABLE,
+                    DistributedLocksTable.IS_LOCKED,
+                    DistributedLocksTable.NAME,
+                    DistributedLocksTable.OWNER,
+                    DistributedLocksTable.IS_LOCKED
+            ), new MapSqlParameterSource()
+                    .addValue("name", name)
+                    .addValue("owner", ownerId));
 
-        final var result = updated > 0;
-        log.debugIfEnabled("released lock with result [{}]", result);
-        return result;
+            final var result = updated > 0;
+            log.debugIfEnabled("released lock with result [{}]", result);
+            return result;
+        } catch (Throwable e) {
+            log.debugIfEnabled("failed to release lock [{}] owner [{}]", name, ownerId, e);
+            return false;
+        }
 
     }
 
@@ -196,12 +208,12 @@ public class KeepRecordJdbcService implements JdbcService {
         long removed = jdbcTemplate.update("""
                 DELETE FROM %s
                 WHERE %s = true
-                  AND %s < (UNIX_TIMESTAMP() - :ttl)
+                  AND %s < :expiredAt
                 """.formatted(
                 DistributedLocksTable.TABLE,
                 DistributedLocksTable.IS_LOCKED,
                 DistributedLocksTable.LOCKED_AT
-        ), new MapSqlParameterSource().addValue("ttl", maxAge.getSeconds()));
+        ), new MapSqlParameterSource().addValue("expiredAt", LockerUtils.currentUnixTimeSeconds() - maxAge.getSeconds()));
 
         if (removed > 0) {
             log.debugIfEnabled("Expired lock cleanup: removed {} stale locks", removed);
@@ -224,17 +236,19 @@ public class KeepRecordJdbcService implements JdbcService {
 
     @Override
     public long elapsedTime(final String lockName) {
-        final var v = jdbcTemplate.queryForObject("""
-                SELECT (UNIX_TIMESTAMP() - %s)
-                FROM %s
-                WHERE %s = :name
-                """.formatted(
+        final var parameters = new MapSqlParameterSource().addValue("name", lockName);
+
+        final var lockedAt = jdbcTemplate.queryForObject("""
+            SELECT %s
+            FROM %s
+            WHERE %s = :name
+            """.formatted(
                 DistributedLocksTable.LOCKED_AT,
                 DistributedLocksTable.TABLE,
                 DistributedLocksTable.NAME
-        ), new MapSqlParameterSource().addValue("name", lockName), Long.class);
+        ), parameters, Long.class);
 
-        return v != null ? v : 0L;
+        return lockedAt != null ? LockerUtils.currentUnixTimeSeconds() - lockedAt : 0L;
     }
 
     @Override

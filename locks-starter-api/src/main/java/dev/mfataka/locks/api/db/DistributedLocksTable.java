@@ -2,6 +2,8 @@ package dev.mfataka.locks.api.db;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 30.01.2026 16:41
  */
 public final class DistributedLocksTable {
 

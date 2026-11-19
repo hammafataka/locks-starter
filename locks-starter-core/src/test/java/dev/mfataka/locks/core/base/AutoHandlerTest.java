@@ -18,6 +18,8 @@ import dev.mfataka.locks.core.locker.simple.SimpleLocker;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 02.02.2026 14:38
  */
 public class AutoHandlerTest {
 

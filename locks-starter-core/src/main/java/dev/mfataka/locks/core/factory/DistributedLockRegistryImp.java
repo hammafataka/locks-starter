@@ -1,9 +1,6 @@
 package dev.mfataka.locks.core.factory;
 
-import java.time.Duration;
-import java.util.Set;
-import java.util.function.Predicate;
-import java.util.stream.Collectors;
+import java.util.Objects;
 
 import javax.annotation.concurrent.ThreadSafe;
 
@@ -12,27 +9,31 @@ import org.jetbrains.annotations.NotNull;
 import dev.mfataka.locks.api.DistributedLocker;
 import dev.mfataka.locks.api.Locker;
 import dev.mfataka.locks.api.ReactiveDistributedLocker;
-import dev.mfataka.locks.api.base.Lock;
 import dev.mfataka.locks.api.context.LockContext;
 import dev.mfataka.locks.api.factory.DistributedLock;
 import dev.mfataka.locks.api.factory.ReactiveDistributedLock;
 import dev.mfataka.locks.api.service.JdbcService;
-import dev.mfataka.locks.api.utils.LockLog;
-import dev.mfataka.locks.core.descriptor.LockDescriptor;
 
 /**
+ * Database-backed lock registry. Adds JDBC-backed distributed lock creation on top of the local
+ * cleanup / factory capabilities inherited from {@link LocalLockRegistryImp}. It is wired only when
+ * database-backed locks are enabled ({@code locks.starter.distributed-enabled=true}) and therefore
+ * always has a usable {@link JdbcService}.
+ *
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 17.04.2025 13:48
  */
 @ThreadSafe
-public class DistributedLockRegistryImp implements DistributedLockRegistry {
-    private static final LockLog log = LockLog.of(DistributedLockRegistry.class);
+public class DistributedLockRegistryImp extends LocalLockRegistryImp implements DistributedLockRegistry {
 
     private final LockContext reactiveDistributedLockContext;
     private final LockContext distributedLockContext;
     private final JdbcService jdbcService;
 
     public DistributedLockRegistryImp(final JdbcService jdbcService) {
-        this.jdbcService = jdbcService;
+        this.jdbcService = Objects.requireNonNull(jdbcService,
+                "jdbcService must not be null; distributed locks require a DataSource-backed JdbcService");
         this.distributedLockContext = buildContext(DistributedLock.class);
         this.reactiveDistributedLockContext = buildContext(ReactiveDistributedLock.class);
     }
@@ -63,48 +64,6 @@ public class DistributedLockRegistryImp implements DistributedLockRegistry {
         final var reactiveDistributedLock = LockRegistry.crateReactiveDistributedLock(jdbcService, reactiveDistributedLockContext);
         log.debugIfEnabled("created Reactive lock {}", reactiveDistributedLock);
         return reactiveDistributedLock;
-    }
-
-
-    @Override
-    public int cleanAll() {
-        final var values = getLockFactories().values();
-        values.forEach(Lock::clearAllLocks);
-        return values.size();
-    }
-
-    @Override
-    public int cleanAll(final Duration maxAge) {
-        return getLockFactories()
-                .values()
-                .stream()
-                .filter(lock -> lock.getLockContext().isCleanable())
-                .mapToInt(lock -> lock.clearAllLocks(maxAge))
-                .sum();
-    }
-
-
-    @Override
-    public int clean(final LockDescriptor descriptor) {
-        log.debugIfEnabled("trying to clean lock {}", descriptor);
-        final var lockFactoriesFor = findLockFactoriesFor(descriptor);
-        lockFactoriesFor.forEach(Lock::clearAllLocks);
-        return lockFactoriesFor.size();
-    }
-
-
-    private @NotNull Set<Lock<?>> findLockFactoriesFor(final LockDescriptor descriptor) {
-        return getLockFactories().values()
-                .stream()
-                .filter(getLockPredicate(descriptor))
-                .filter(lock -> lock.getLockContext().isCleanable())
-                .collect(Collectors.toSet());
-    }
-
-    private static @NotNull Predicate<Lock<?>> getLockPredicate(final LockDescriptor descriptor) {
-        final var mode = descriptor.lockMode();
-        final var type = descriptor.lockType();
-        return factory -> factory.getLockMode() == mode && factory.getLockType() == type;
     }
 
     private Locker getLockerFromFactories(final boolean isReactive, final String lockName) {

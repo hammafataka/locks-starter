@@ -26,6 +26,8 @@ import dev.mfataka.locks.core.locker.simple.SimpleLocker;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 24.04.2025 14:49
  */
 @ThreadSafe
 public interface LockRegistry {

@@ -1,19 +1,5 @@
 package dev.mfataka.locks.core.service;
 
-import java.sql.SQLException;
-import java.time.Duration;
-import java.util.HashMap;
-import java.util.List;
-
-import javax.sql.DataSource;
-
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.transaction.annotation.Isolation;
-import org.springframework.transaction.annotation.Propagation;
-import org.springframework.transaction.annotation.Transactional;
-
 import dev.mfataka.locks.api.Locker;
 import dev.mfataka.locks.api.db.DistributedLocksTable;
 import dev.mfataka.locks.api.enums.JdbcReleaseMechanism;
@@ -21,12 +7,24 @@ import dev.mfataka.locks.api.enums.LockMode;
 import dev.mfataka.locks.api.exception.LockOperationException;
 import dev.mfataka.locks.api.service.JdbcService;
 import dev.mfataka.locks.api.utils.LockLog;
+import dev.mfataka.locks.core.utils.LockerUtils;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+import javax.sql.DataSource;
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
 
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 09.04.2025 16:23
  */
-
 @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRES_NEW)
 public class DeleteRecordJdbcService implements JdbcService {
     private static final LockLog log = LockLog.of(DeleteRecordJdbcService.class);
@@ -54,7 +52,7 @@ public class DeleteRecordJdbcService implements JdbcService {
                     DistributedLocksTable.OWNER,
                     DistributedLocksTable.LOCKED_AT
             )).execute();
-        } catch (SQLException e) {
+        } catch (Throwable e) {
             log.debugIfEnabled("failed to ensure lock table exists", e);
             throw new LockOperationException("Failed to ensure lock table exists", e);
         }
@@ -65,7 +63,7 @@ public class DeleteRecordJdbcService implements JdbcService {
             log.debugIfEnabled("inserting lock with name [{}]", name);
             return jdbcTemplate.update("""
                             INSERT INTO %s (%s, %s, %s)
-                            VALUES (:name, :owner, UNIX_TIMESTAMP())
+                            VALUES (:name, :owner, :lockedAt)
                             """.formatted(
                             DistributedLocksTable.TABLE,
                             DistributedLocksTable.NAME,
@@ -74,8 +72,9 @@ public class DeleteRecordJdbcService implements JdbcService {
                     ), new MapSqlParameterSource()
                             .addValue("name", name)
                             .addValue("owner", ownerId)
+                            .addValue("lockedAt", LockerUtils.currentUnixTimeSeconds())
             ) > 0;
-        } catch (DataIntegrityViolationException e) {
+        } catch (Throwable e) {
             log.debugIfEnabled("failed to insert lock with name [{}]", name, e);
             return false;
         }
@@ -93,19 +92,24 @@ public class DeleteRecordJdbcService implements JdbcService {
     }
 
     public boolean isLockedBy(final String name, final String ownerId) {
-        final var result = count("""
-                SELECT COUNT(*)
-                FROM %s
-                WHERE %s = :name AND %s = :owner
-                """.formatted(
-                DistributedLocksTable.TABLE,
-                DistributedLocksTable.NAME,
-                DistributedLocksTable.OWNER
-        ), new MapSqlParameterSource()
-                .addValue("name", name)
-                .addValue("owner", ownerId)) > 0;
-        log.debugIfEnabled("lock [{}] is locked by [{}] with result [{}]", name, ownerId, result);
-        return result;
+        try {
+            final var result = count("""
+                    SELECT COUNT(*)
+                    FROM %s
+                    WHERE %s = :name AND %s = :owner
+                    """.formatted(
+                    DistributedLocksTable.TABLE,
+                    DistributedLocksTable.NAME,
+                    DistributedLocksTable.OWNER
+            ), new MapSqlParameterSource()
+                    .addValue("name", name)
+                    .addValue("owner", ownerId)) > 0;
+            log.debugIfEnabled("lock [{}] is locked by [{}] with result [{}]", name, ownerId, result);
+            return result;
+        } catch (Exception e) {
+            log.debugIfEnabled("failed to check if locked by owner [{}], [{}]", ownerId, e.getMessage(), e);
+            return false;
+        }
     }
 
     @Override
@@ -114,20 +118,25 @@ public class DeleteRecordJdbcService implements JdbcService {
     }
 
     public boolean deleteLock(final String name, final String ownerId) {
-        final var affected = jdbcTemplate.update("""
-                DELETE FROM %s
-                WHERE %s = :name AND %s = :owner
-                """.formatted(
-                DistributedLocksTable.TABLE,
-                DistributedLocksTable.NAME,
-                DistributedLocksTable.OWNER
-        ), new MapSqlParameterSource()
-                .addValue("name", name)
-                .addValue("owner", ownerId));
+        try {
+            final var affected = jdbcTemplate.update("""
+                    DELETE FROM %s
+                    WHERE %s = :name AND %s = :owner
+                    """.formatted(
+                    DistributedLocksTable.TABLE,
+                    DistributedLocksTable.NAME,
+                    DistributedLocksTable.OWNER
+            ), new MapSqlParameterSource()
+                    .addValue("name", name)
+                    .addValue("owner", ownerId));
 
-        final var result = affected > 0;
-        log.debugIfEnabled("deleted lock with result [{}] and owner [{}]", result, ownerId);
-        return result;
+            final var result = affected > 0;
+            log.debugIfEnabled("deleted lock with result [{}] and owner [{}]", result, ownerId);
+            return result;
+        } catch (Throwable e) {
+            log.debugIfEnabled("failed to delete lock, [{}] for owner [{}]", name, ownerId, e);
+            return true;
+        }
     }
 
     public boolean deleteLock(final String name) {
@@ -146,16 +155,19 @@ public class DeleteRecordJdbcService implements JdbcService {
 
     public long cleanExpiredLocks(final Duration maxAge) {
         long removed = jdbcTemplate.update("""
-                DELETE FROM %s
-                WHERE %s < (UNIX_TIMESTAMP() - :ttl)
-                """.formatted(
-                DistributedLocksTable.TABLE,
-                DistributedLocksTable.LOCKED_AT
-        ), new MapSqlParameterSource().addValue("ttl", maxAge.getSeconds()));
+                        DELETE FROM %s
+                        WHERE %s < :expiredAt
+                        """.formatted(
+                        DistributedLocksTable.TABLE,
+                        DistributedLocksTable.LOCKED_AT
+                ), new MapSqlParameterSource()
+                        .addValue("expiredAt", LockerUtils.currentUnixTimeSeconds() - maxAge.getSeconds())
+        );
 
         if (removed > 0) {
             log.debugIfEnabled("Expired lock cleanup: removed {} stale locks", removed);
         }
+
         return removed;
     }
 
@@ -176,17 +188,17 @@ public class DeleteRecordJdbcService implements JdbcService {
     public long elapsedTime(final String lockName) {
         final var parameters = new MapSqlParameterSource().addValue("name", lockName);
 
-        final var elapsedSeconds = jdbcTemplate.queryForObject("""
-                SELECT (UNIX_TIMESTAMP() - %s)
-                FROM %s
-                WHERE %s = :name
-                """.formatted(
+        final var lockedAt = jdbcTemplate.queryForObject("""
+            SELECT %s
+            FROM %s
+            WHERE %s = :name
+            """.formatted(
                 DistributedLocksTable.LOCKED_AT,
                 DistributedLocksTable.TABLE,
                 DistributedLocksTable.NAME
         ), parameters, Long.class);
 
-        return elapsedSeconds != null ? elapsedSeconds : 0L;
+        return lockedAt != null ? LockerUtils.currentUnixTimeSeconds() - lockedAt : 0L;
     }
 
     @Override

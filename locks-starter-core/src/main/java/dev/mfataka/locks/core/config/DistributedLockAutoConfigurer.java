@@ -2,6 +2,7 @@ package dev.mfataka.locks.core.config;
 
 import javax.sql.DataSource;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -16,6 +17,8 @@ import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
 
 import lombok.extern.slf4j.Slf4j;
 
+import dev.mfataka.locks.api.condition.DistributedLocksDisabledCondition;
+import dev.mfataka.locks.api.condition.DistributedLocksEnabledCondition;
 import dev.mfataka.locks.api.condition.LocksEnabledCondition;
 import dev.mfataka.locks.api.factory.DistributedLock;
 import dev.mfataka.locks.api.factory.ReactiveDistributedLock;
@@ -24,6 +27,8 @@ import dev.mfataka.locks.api.utils.LockLog;
 import dev.mfataka.locks.core.aspect.UnifiedLockAspect;
 import dev.mfataka.locks.core.factory.DistributedLockRegistry;
 import dev.mfataka.locks.core.factory.DistributedLockRegistryImp;
+import dev.mfataka.locks.core.factory.LocalLockRegistryImp;
+import dev.mfataka.locks.core.factory.LockRegistry;
 import dev.mfataka.locks.core.resolver.LockMetadataResolver;
 import dev.mfataka.locks.core.service.DeleteRecordJdbcService;
 import dev.mfataka.locks.core.service.KeepRecordJdbcService;
@@ -35,6 +40,8 @@ import dev.mfataka.locks.core.strategy.ReactiveLockExecutor;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 13.03.2023 10:46
  */
 @Slf4j
 @Configuration
@@ -52,18 +59,37 @@ public class DistributedLockAutoConfigurer {
     }
 
     @Bean
+    @Conditional(DistributedLocksEnabledCondition.class)
     public DistributedLock distributedLock(final DistributedLockRegistry lockRegistry) {
         return lockRegistry.distributedLock();
     }
 
     @Bean
+    @Conditional(DistributedLocksEnabledCondition.class)
     public ReactiveDistributedLock reactiveDistributedLock(final DistributedLockRegistry lockRegistry) {
         return lockRegistry.reactiveDistributedLock();
     }
 
+    /**
+     * Database-backed registry, wired only when distributed locks are enabled. Being a
+     * {@link DistributedLockRegistry} it is also the {@link LockRegistry} used for cleanup.
+     */
     @Bean
-    public DistributedLockRegistry standardReliableFactories(final JdbcService jdbcService) {
+    @Conditional(DistributedLocksEnabledCondition.class)
+    public DistributedLockRegistry distributedLockRegistry(final JdbcService jdbcService) {
         return new DistributedLockRegistryImp(jdbcService);
+    }
+
+    /**
+     * Local (non-distributed) registry, wired when distributed locks are disabled
+     * ({@code locks.starter.distributed-enabled=false}). It backs {@code @SimpleLocked} /
+     * {@code @ReactiveLocked} (JVM) locks and lock cleanup without requiring a {@code DataSource}.
+     */
+    @Bean
+    @Conditional(DistributedLocksDisabledCondition.class)
+    public LockRegistry lockRegistry() {
+        log.info("locks-starter: database-backed / distributed locks are disabled; only local (JVM) locks are available");
+        return new LocalLockRegistryImp();
     }
 
     @Bean
@@ -78,20 +104,20 @@ public class DistributedLockAutoConfigurer {
 
     @Bean
     @ConditionalOnMissingBean
-    public LockCleanerService lockCleanerService(final LocksCorePropertyConfig lockPropertyConfig, final DistributedLockRegistry reliableLocks, final TaskScheduler locksTaskScheduler) {
-        return new LockCleanerService(lockPropertyConfig, reliableLocks, locksTaskScheduler);
+    public LockCleanerService lockCleanerService(final LocksCorePropertyConfig lockPropertyConfig, final LockRegistry lockRegistry, final TaskScheduler locksTaskScheduler) {
+        return new LockCleanerService(lockPropertyConfig, lockRegistry, locksTaskScheduler);
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public BlockingLockExecutor blockingLockExecutor(final DistributedLockRegistry reliableFactories) {
-        return new BlockingLockExecutor(reliableFactories);
+    public BlockingLockExecutor blockingLockExecutor(final ObjectProvider<DistributedLockRegistry> distributedLockRegistry) {
+        return new BlockingLockExecutor(distributedLockRegistry.getIfAvailable());
     }
 
     @Bean
     @ConditionalOnMissingBean
-    public ReactiveLockExecutor reactiveLockExecutor(final DistributedLockRegistry reliableFactories) {
-        return new ReactiveLockExecutor(reliableFactories);
+    public ReactiveLockExecutor reactiveLockExecutor(final ObjectProvider<DistributedLockRegistry> distributedLockRegistry) {
+        return new ReactiveLockExecutor(distributedLockRegistry.getIfAvailable());
     }
 
     @Bean
@@ -122,6 +148,7 @@ public class DistributedLockAutoConfigurer {
 
     @Bean
     @ConditionalOnMissingBean
+    @Conditional(DistributedLocksEnabledCondition.class)
     @ConditionalOnProperty(value = "locks.starter.release-mechanism", havingValue = "DELETE")
     public JdbcService deleteJdbcService(final NamedParameterJdbcTemplate jdbcTemplate, final DataSource dataSource) {
         return new DeleteRecordJdbcService(dataSource, jdbcTemplate);
@@ -129,6 +156,7 @@ public class DistributedLockAutoConfigurer {
 
     @Bean
     @ConditionalOnMissingBean
+    @Conditional(DistributedLocksEnabledCondition.class)
     @ConditionalOnProperty(value = "locks.starter.release-mechanism", havingValue = "KEEP")
     public JdbcService keepJdbcService(final NamedParameterJdbcTemplate jdbcTemplate, final DataSource dataSource) {
         return new KeepRecordJdbcService(dataSource, jdbcTemplate);

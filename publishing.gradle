@@ -30,7 +30,7 @@ publishing {
                     developer {
                         id = 'mfataka'
                         name = 'Mohammed Fataka'
-                        email = 'hammafataka@yahoo.fom'
+                        email = 'hammafataka@yahoo.com'
                     }
                 }
                 scm {

@@ -14,6 +14,8 @@ import dev.mfataka.locks.api.enums.LockMode;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 21.03.2023 13:34
  */
 @ThreadSafe
 @RequiredArgsConstructor(access = AccessLevel.PROTECTED)

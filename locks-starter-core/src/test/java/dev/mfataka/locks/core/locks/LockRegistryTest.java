@@ -10,6 +10,8 @@ import dev.mfataka.locks.core.service.DeleteRecordJdbcService;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 28.04.2025 11:14
  */
 public class LockRegistryTest {
     @BeforeEach

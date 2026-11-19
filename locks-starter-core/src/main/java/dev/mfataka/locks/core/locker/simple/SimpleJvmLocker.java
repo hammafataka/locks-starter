@@ -11,6 +11,8 @@ import dev.mfataka.locks.api.locker.JvmLocker;
  * lock that is based only on the signal and not thread
  *
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 21.03.2023 13:34
  */
 @ThreadSafe
 public class SimpleJvmLocker extends SimpleLockSupport implements JvmLocker {

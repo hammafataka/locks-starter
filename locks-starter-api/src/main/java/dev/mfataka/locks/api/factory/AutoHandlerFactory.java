@@ -11,6 +11,8 @@ import dev.mfataka.locks.api.handler.SimpleAutoHandler;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 02.08.2024 14:02
  */
 @ThreadSafe
 public interface AutoHandlerFactory {

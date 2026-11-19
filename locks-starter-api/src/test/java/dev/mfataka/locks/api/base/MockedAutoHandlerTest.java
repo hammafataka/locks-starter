@@ -16,6 +16,8 @@ import dev.mfataka.locks.api.exception.LockAcquisitionException;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 02.02.2026 13:04
  */
 @ExtendWith(MockitoExtension.class)
 class MockedAutoHandlerTest {
@@ -254,9 +256,7 @@ class MockedAutoHandlerTest {
         AtomicReference<Throwable> seen = new AtomicReference<>();
 
         AutoHandler<String> handler = AutoHandler.of(lock)
-                .accept(() -> {
-                    throw boom;
-                })
+                .accept(() -> { throw boom; })
                 .doOnError(seen::set)
                 .map(() -> "SHOULD_NOT_RUN")
                 .onErrorReturn("FB");
@@ -276,9 +276,7 @@ class MockedAutoHandlerTest {
         AtomicReference<Throwable> seen = new AtomicReference<>();
 
         AutoHandler<Void> handler = AutoHandler.of(lock)
-                .accept(() -> {
-                    throw boom;
-                })
+                .accept(() -> { throw boom; })
                 .doOnError(seen::set)
                 .onErrorReturn(null);
 
@@ -297,9 +295,7 @@ class MockedAutoHandlerTest {
         IllegalArgumentException mapped = new IllegalArgumentException("mapped");
 
         AutoHandler<String> handler = AutoHandler.<String>of(lock)
-                .<String>map(() -> {
-                    throw boom;
-                })
+                .<String>map(() -> { throw boom; })
                 .onErrorMap(t -> t instanceof IllegalStateException, t -> mapped);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class, handler::get);
@@ -314,9 +310,7 @@ class MockedAutoHandlerTest {
         when(lock.tryLock()).thenReturn(true);
 
         AutoHandler<String> handler = AutoHandler.<String>of(lock)
-                .<String>map(() -> {
-                    throw new RuntimeException("x");
-                })
+                .<String>map(() -> { throw new RuntimeException("x"); })
                 .onErrorReturn("FB");
 
         assertEquals("FB", handler.get());
@@ -329,9 +323,7 @@ class MockedAutoHandlerTest {
     void mapperThrows_noFallback_noMap_rethrowsRuntime() {
         when(lock.tryLock()).thenReturn(true);
 
-        AutoHandler<String> handler = AutoHandler.of(lock).map(() -> {
-            throw new RuntimeException("x");
-        });
+        AutoHandler<String> handler = AutoHandler.of(lock).map(() -> { throw new RuntimeException("x"); });
 
         assertThrows(RuntimeException.class, handler::get);
 
@@ -346,9 +338,7 @@ class MockedAutoHandlerTest {
         AtomicBoolean ran = new AtomicBoolean(false);
 
         AutoHandler<String> handler = AutoHandler.of(lock)
-                .<String>map(() -> {
-                    throw new RuntimeException("x");
-                })
+                .<String>map(() -> { throw new RuntimeException("x"); })
                 .doOnError(t -> false, t -> ran.set(true))
                 .onErrorReturn("FB");
 
@@ -364,12 +354,8 @@ class MockedAutoHandlerTest {
         when(lock.tryLock()).thenReturn(true);
 
         AutoHandler<String> handler = AutoHandler.of(lock)
-                .<String>map(() -> {
-                    throw new RuntimeException("x");
-                })
-                .doOnError(t -> {
-                    throw new RuntimeException("hook");
-                })
+                .<String>map(() -> { throw new RuntimeException("x"); })
+                .doOnError(t -> { throw new RuntimeException("hook"); })
                 .onErrorReturn("FB");
 
         assertEquals("FB", handler.get());
@@ -383,9 +369,7 @@ class MockedAutoHandlerTest {
         when(lock.tryLock()).thenReturn(true);
 
         AutoHandler<String> handler = AutoHandler.of(lock)
-                .<String>map(() -> {
-                    throw new IllegalStateException("x");
-                })
+                .<String>map(() -> { throw new IllegalStateException("x"); })
                 .onErrorResume(t -> t instanceof IllegalArgumentException, error -> "FB");
 
         assertThrows(IllegalStateException.class, handler::get);

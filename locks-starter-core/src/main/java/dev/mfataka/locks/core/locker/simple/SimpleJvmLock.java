@@ -16,6 +16,8 @@ import dev.mfataka.locks.core.utils.LockerUtils;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 13.09.2023 15:04
  */
 public class SimpleJvmLock implements Lock<SimpleJvmLocker> {
     private final ConcurrentHashMap<String, SimpleJvmLocker> jvmLocks = new ConcurrentHashMap<>();

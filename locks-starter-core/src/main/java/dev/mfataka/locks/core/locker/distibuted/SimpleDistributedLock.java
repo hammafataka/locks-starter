@@ -16,6 +16,8 @@ import dev.mfataka.locks.api.utils.LockLog;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 29.06.2022 13:29
  */
 public class SimpleDistributedLock implements DistributedLock {
     private static final LockLog log = LockLog.of(SimpleDistributedLock.class);

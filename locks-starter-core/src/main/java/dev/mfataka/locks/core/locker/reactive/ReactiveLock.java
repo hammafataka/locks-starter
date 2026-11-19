@@ -20,6 +20,8 @@ import dev.mfataka.locks.core.utils.LockerUtils;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 20.03.2023 15:19
  */
 @ThreadSafe
 public class ReactiveLock implements Lock<ReactiveLocker> {

@@ -2,6 +2,8 @@ package dev.mfataka.locks.api.exception;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 15.04.2025 8:53
  */
 public class LockAcquisitionException extends LockOperationException {
     public LockAcquisitionException(final String lockName) {
@@ -20,4 +22,3 @@ public class LockAcquisitionException extends LockOperationException {
         super(lockName, e);
     }
 }
-

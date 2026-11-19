@@ -33,3 +33,4 @@ locks.starter:
   endpoint:
     base-url: "/locks"
     secure: false
+

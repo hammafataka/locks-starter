@@ -5,6 +5,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 25.11.2022 13:41
  */
 public final class LockLog {
     public static final String lockMessageLog = "locking with try lock, lockResult [{}]";

@@ -8,19 +8,44 @@ import org.reactivestreams.Publisher;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-import lombok.RequiredArgsConstructor;
-
 import dev.mfataka.locks.api.base.BaseLocker;
 import dev.mfataka.locks.api.base.ReactiveBaseLocker;
 import dev.mfataka.locks.api.exception.LockAcquisitionException;
 import dev.mfataka.locks.api.exception.LockOperationException;
 import dev.mfataka.locks.core.descriptor.LockDescriptor;
+import dev.mfataka.locks.core.factory.DistributedLockRegistry;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 14.04.2025 17:55
  */
-@RequiredArgsConstructor
 public abstract class UnifiedStrategySupport {
+
+    /**
+     * The distributed lock registry, or {@code null} when database-backed / distributed locks are
+     * disabled ({@code locks.starter.distributed-enabled=false}). Local (JVM) locking never touches it.
+     */
+    private final DistributedLockRegistry distributedLockRegistry;
+
+    protected UnifiedStrategySupport(final DistributedLockRegistry distributedLockRegistry) {
+        this.distributedLockRegistry = distributedLockRegistry;
+    }
+
+    /**
+     * @return the distributed lock registry
+     * @throws IllegalStateException if distributed locks are disabled, so that using
+     *                               {@code @DistributedLocked} / {@code @ReactiveDistributedLocked}
+     *                               fails fast with an actionable message instead of an NPE
+     */
+    protected DistributedLockRegistry requireDistributedRegistry() {
+        if (distributedLockRegistry == null) {
+            throw new IllegalStateException("Database-backed / distributed locks are disabled "
+                    + "(locks.starter.distributed-enabled=false). Set it to true and provide a DataSource "
+                    + "to use @DistributedLocked / @ReactiveDistributedLocked.");
+        }
+        return distributedLockRegistry;
+    }
 
     protected static Object executeCriticalSection(final ProceedingJoinPoint joinPoint, final LockDescriptor lockDescriptor, final BaseLocker locker) throws LockOperationException {
         final var lockName = lockDescriptor.name();

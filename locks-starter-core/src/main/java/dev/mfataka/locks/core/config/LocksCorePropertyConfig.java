@@ -15,6 +15,8 @@ import dev.mfataka.locks.api.enums.JdbcReleaseMechanism;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 13.03.2023 11:03
  */
 @Data
 @NoArgsConstructor
@@ -23,6 +25,7 @@ import dev.mfataka.locks.api.enums.JdbcReleaseMechanism;
 public class LocksCorePropertyConfig {
     private boolean enabled = true;
     private boolean debugEnabled = true;
+    private boolean distributedEnabled = true;
     private Duration maxAge = Duration.ofMinutes(5);
     private Duration cleanupInterval = Duration.ofMinutes(4);
     private JdbcReleaseMechanism releaseMechanism = JdbcReleaseMechanism.DEFAULT;
@@ -30,6 +33,7 @@ public class LocksCorePropertyConfig {
 
     public static LocksCorePropertyConfig defaults() {
         return new LocksCorePropertyConfig(true,
+                true,
                 true,
                 Duration.ofMinutes(5),
                 Duration.ofMinutes(4),

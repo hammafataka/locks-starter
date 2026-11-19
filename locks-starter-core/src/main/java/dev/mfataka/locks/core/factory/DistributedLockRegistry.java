@@ -9,6 +9,8 @@ import dev.mfataka.locks.api.factory.ReactiveDistributedLock;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 17.04.2025 15:26
  */
 @ThreadSafe
 public interface DistributedLockRegistry extends LockRegistry {

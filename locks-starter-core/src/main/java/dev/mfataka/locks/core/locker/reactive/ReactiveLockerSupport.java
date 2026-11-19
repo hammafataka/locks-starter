@@ -25,6 +25,8 @@ import dev.mfataka.locks.api.utils.LockLog;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 21.03.2023 11:49
  */
 @RequiredArgsConstructor
 public abstract class ReactiveLockerSupport implements ReactiveBaseLocker {

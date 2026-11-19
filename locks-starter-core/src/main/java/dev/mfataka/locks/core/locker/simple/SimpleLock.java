@@ -20,6 +20,8 @@ import dev.mfataka.locks.core.utils.LockerUtils;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 02.08.2024 13:13
  */
 @ThreadSafe
 public class SimpleLock implements Lock<SimpleLocker> {

@@ -9,6 +9,8 @@ import dev.mfataka.locks.core.AbstractLockTest;
 
 /**
  * @author HAMMA FATAKA
+ * @project locks-starter
+ * @date 29.04.2025 13:27
  */
 public class DistributedLockRegistryTest extends AbstractLockTest {
 
